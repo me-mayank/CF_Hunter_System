@@ -23,12 +23,9 @@ const RATE_LIMIT_MS = 2000;
  */
 async function enforceRateLimit() {
   const now = Date.now();
-  const timeSinceLast = now - lastRequestTime;
-  if (timeSinceLast < RATE_LIMIT_MS) {
-    const delay = RATE_LIMIT_MS - timeSinceLast;
-    await new Promise((resolve) => setTimeout(resolve, delay));
-  }
-  lastRequestTime = Date.now();
+  const slot = Math.max(now, lastRequestTime + RATE_LIMIT_MS);
+  lastRequestTime = slot;
+  if (slot > now) await new Promise(resolve => setTimeout(resolve, slot - now));
 }
 
 /**

@@ -18,15 +18,6 @@ const TAG_TO_ATTRIBUTE = {
 export function computeSkillAffinities(userStatus) {
   const solved = new Set();
   const rawTagCounts = {};
-  const skillAffinities = {
-    Strength: 0,
-    Intelligence: 0,
-    Perception: 0,
-    Magic: 0,
-    Agility: 0,
-    Strategy: 0,
-  };
-
   for (const sub of userStatus) {
     if (sub.verdict === 'OK') {
       const problem = sub.problem;
@@ -38,15 +29,26 @@ export function computeSkillAffinities(userStatus) {
         for (const tag of (problem.tags || [])) {
           const lowerTag = tag.toLowerCase();
           rawTagCounts[lowerTag] = (rawTagCounts[lowerTag] || 0) + 1;
-          
-          if (TAG_TO_ATTRIBUTE[lowerTag]) {
-            const attr = TAG_TO_ATTRIBUTE[lowerTag];
-            skillAffinities[attr]++;
-          }
         }
       }
     }
   }
 
-  return { skillAffinities, rawTagCounts };
+  return { skillAffinities: affinitiesFromTags(rawTagCounts), rawTagCounts };
+}
+
+export function affinitiesFromTags(counts) {
+  const skillAffinities = {
+    Strength: 0,
+    Intelligence: 0,
+    Perception: 0,
+    Magic: 0,
+    Agility: 0,
+    Strategy: 0,
+  };
+
+  for (const [tag, attribute] of Object.entries(TAG_TO_ATTRIBUTE)) {
+    skillAffinities[attribute] += counts[tag] || 0;
+  }
+  return skillAffinities;
 }

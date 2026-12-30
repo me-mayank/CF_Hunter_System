@@ -1,14 +1,13 @@
+import { advanceProgression, streaksFromMasks } from './progression.js';
+import { affinitiesFromTags } from './skillAffinities.js';
 import { computeHunterRank } from './hunterRank.js';
-import { computeMonsterDistribution } from './monsterDistribution.js';
 import { computeCombatProficiency } from './combatProficiency.js';
-import { computeActiveDaysAndStreaks } from './activeDaysAndStreaks.js';
-import { computeProblemDiversity } from './problemDiversity.js';
+import { computeProblemDiversity, computeLevelDiversity } from './problemDiversity.js';
 import { computeHighestConsistentDifficulty } from './highestConsistentDifficulty.js';
 import { computeContestExperience } from './contestExperience.js';
 import { computeHunterLevel } from './hunterLevel.js';
 import { computeManaPower } from './manaPower.js';
-import { computeSkillAffinities } from './skillAffinities.js';
-import { CURRENT_ENGINE_VERSION } from './engineVersion.js';
+import { CURRENT_ENGINE_VERSION, isCompatibleProgressionEngine } from './engineVersion.js';
 
 /**
  * Computes a full Hunter Profile from raw collected data.
@@ -19,14 +18,19 @@ import { CURRENT_ENGINE_VERSION } from './engineVersion.js';
  * @param {object} config - System configuration (weights, thresholds, etc.)
  * @returns {object} Hunter Profile
  */
-export function computeHunterProfile(collectedData, previousProfile = null, config = {}) {
+export function computeHunterProfile(collectedData, previousProfile = null, config = {}, checkpoint = null) {
   const { userInfo, userStatus, userRating } = collectedData;
 
   const hunterRank = computeHunterRank(userInfo);
-  const { distribution: monsterDistribution, problemsDefeated } = computeMonsterDistribution(userStatus);
+  const progression = advanceProgression(userStatus, userRating || [], checkpoint);
+  const monsterDistribution = progression.distribution;
+  const problemsDefeated = Object.values(monsterDistribution).reduce((sum, n) => sum + n, 0);
   const combatProficiency = computeCombatProficiency(monsterDistribution);
-  const { activeDays, currentStreak, longestStreak } = computeActiveDaysAndStreaks(userStatus);
+  const { activeDays, currentStreak, longestStreak } = streaksFromMasks(progression.dayMasks);
   const problemDiversityScore = computeProblemDiversity(monsterDistribution);
+  // Entropy remains a descriptive profile statistic, not a progression input.
+  // A single new difficulty bucket must not spike either level or Mana Power.
+  const sustainedDiversityScore = computeLevelDiversity(monsterDistribution);
   
   const hcdThreshold = config.highestConsistentDifficultyThreshold || 10;
   const highestConsistentDifficulty = computeHighestConsistentDifficulty(monsterDistribution, hcdThreshold);
@@ -38,41 +42,59 @@ export function computeHunterProfile(collectedData, previousProfile = null, conf
   const contestExperienceScore = computeContestExperience(userRating);
   const contestsParticipated = userRating ? userRating.length : 0;
 
-  const { skillAffinities, rawTagCounts } = computeSkillAffinities(userStatus);
+  const rawTagCounts = progression.tags;
+  const skillAffinities = affinitiesFromTags(rawTagCounts);
+  const xpBonus = 10 * progression.totalXP / (10000 + progression.totalXP);
 
-  const prevLevel = previousProfile ? previousProfile.hunterLevel : 0;
+  // Recalibrate a profile once on an engine upgrade instead of allowing an
+  // inflated legacy level/decay floor to persist indefinitely.
+  const sameLevelModel = isCompatibleProgressionEngine(previousProfile?.metadata?.engineVersion);
+  const prevLevel = sameLevelModel ? previousProfile.hunterLevel : 0;
 
   const currentRating = userInfo.rating || 0;
   const maxRating = userInfo.maxRating || userInfo.rating || 0;
 
-  const hunterLevel = computeHunterLevel({
+  const levelInputs = {
+    xpBonus,
     rating: currentRating,
-    problemDiversityScore,
+    problemDiversityScore: sustainedDiversityScore,
     contestExperienceScore,
     activeDays,
     combatProficiency,
     previousHunterLevel: prevLevel
-  }, config);
+  };
+  // Replaying the same inputs must not apply the decay floor a second time.
+  const levelTarget = computeHunterLevel({ ...levelInputs, previousHunterLevel: 0 }, config);
+  const previousTarget = previousProfile?.progression?.levelTarget;
+  // Gains cannot lower a held level after an earlier rating-related decay.
+  const hunterLevel = sameLevelModel && Number.isFinite(previousTarget) && levelTarget >= previousTarget
+    ? Math.max(prevLevel, levelTarget)
+    : computeHunterLevel(levelInputs, config);
+  progression.levelTarget = levelTarget;
 
   const manaPower = computeManaPower({
+    xpBonus,
     rating: currentRating,
     combatProficiency,
     contestExperienceScore,
-    problemDiversityScore,
+    problemDiversityScore: sustainedDiversityScore,
     activeDays
   }, config);
 
   const peakManaPower = computeManaPower({
+    xpBonus,
     rating: maxRating,
     combatProficiency,
     contestExperienceScore,
-    problemDiversityScore,
+    problemDiversityScore: sustainedDiversityScore,
     activeDays
   }, config);
 
   return {
+    progression,
     handle: userInfo.handle.toLowerCase(),
     hunterRank,
+    currentRating,
     hunterLevel,
     manaPower,
     peakManaPower,
@@ -95,20 +117,14 @@ export function computeHunterProfile(collectedData, previousProfile = null, conf
     },
     achievements: previousProfile ? previousProfile.achievements : [],
     metadata: {
-      lastSubmissionId: getLatestSubmissionId(userStatus),
+      lastSubmissionId: progression.lastSubmissionId,
       lastContestId: getLatestContestId(userRating),
       lastUpdated: new Date().toISOString(),
+      ...(previousProfile?.metadata?.lastManualRefreshAt && { lastManualRefreshAt: previousProfile.metadata.lastManualRefreshAt }),
       engineVersion: CURRENT_ENGINE_VERSION,
       registeredAt: previousProfile ? previousProfile.metadata.registeredAt : new Date().toISOString()
     }
   };
-}
-
-function getLatestSubmissionId(userStatus) {
-  if (!userStatus || userStatus.length === 0) return 0;
-  // CF returns userStatus sorted by creationTimeSeconds descending usually,
-  // but let's be safe and find the max id.
-  return Math.max(...userStatus.map(s => s.id));
 }
 
 function getLatestContestId(userRating) {

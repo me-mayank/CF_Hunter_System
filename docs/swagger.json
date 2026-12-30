@@ -39,6 +39,54 @@
         }
       }
     },
+    "/hunter/{handle}/reward-preview/{contestId}/{index}": {
+      "get": {
+        "tags": ["Hunter"],
+        "summary": "Read a rating and prior-solve hint from the stored checkpoint",
+        "description": "Read-only preflight while attempting a problem. Does not fetch Codeforces or award XP. A false membership hint may be stale; only submission verification grants XP.",
+        "parameters": [
+          { "name": "handle", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "contestId", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "index", "in": "path", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Checkpoint hint, null when unknown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "currentRating": { "type": "integer", "nullable": true },
+                    "alreadySolved": { "type": "boolean", "nullable": true }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid handle or problem identifier" },
+          "404": { "description": "Hunter has not registered" },
+          "429": { "description": "Rate limit reached" }
+        }
+      }
+    },
+    "/hunter/{handle}/submissions/{id}": {
+      "post": {
+        "tags": ["Hunter"],
+        "summary": "Verify a recent submission and queue incremental progression if needed",
+        "parameters": [
+          { "name": "handle", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "VERIFIED with id, verdict and xp, or OUTSIDE_RECENT_HISTORY when no receipt is retained" },
+          "202": { "description": "Processing. Retry with the same submission ID." },
+          "400": { "description": "Invalid handle or submission ID" },
+          "404": { "description": "Hunter has not registered" },
+          "429": { "description": "Rate limit reached" }
+        }
+      }
+    },
     "/hunter/{handle}": {
       "get": {
         "tags": ["Hunter"],
@@ -143,6 +191,7 @@
         "summary": "Refresh Hunter Profile",
         "description": "Enqueues a background job to incrementally refresh the profile from Codeforces.",
         "parameters": [
+          { "name": "rebuild", "in": "query", "schema": { "type": "string", "enum": ["1"] }, "description": "Re-read full history to reconcile historical rejudges or difficulty changes" },
           {
             "name": "handle",
             "in": "path",

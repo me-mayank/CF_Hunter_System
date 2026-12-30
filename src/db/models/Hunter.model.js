@@ -7,6 +7,7 @@ const hunterSchema = new mongoose.Schema({
     rating: { type: Number, default: 0 },
     rank: { type: String, default: 'unrated' }
   },
+  currentRating: { type: Number, default: 0 },
   hunterLevel: { type: Number, default: 0 },
   manaPower: { type: Number, default: 0 },
   peakManaPower: { type: Number, default: 0 },
@@ -33,6 +34,9 @@ const hunterSchema = new mongoose.Schema({
     monsterDistribution: { type: Map, of: Number, default: {} },
     tagDistribution: { type: Map, of: Number, default: {} }
   },
+  progression: { type: mongoose.Schema.Types.Mixed, select: false },
+  revision: { type: Number, select: false },
+  contestsParticipated: { type: Number, default: 0 },
   achievements: [{ type: String }],
   metadata: {
     lastSubmissionId: { type: Number, default: 0 },
@@ -45,6 +49,7 @@ const hunterSchema = new mongoose.Schema({
 }, {
   // Disabling strict ensures we don't accidentally drop fields, 
   // but strict: true is safer for staying in 512MB limit.
+  minimize: false,
   strict: true,
   // We don't need timestamps since we track metadata.lastUpdated
   timestamps: false

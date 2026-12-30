@@ -1,9 +1,11 @@
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { getHunterByHandle, updateLastManualRefresh } from '../../db/repositories/hunter.repository.js';
+import { getHunterByHandle, getSubmissionState, getRewardPreviewState, updateLastManualRefresh } from '../../db/repositories/hunter.repository.js';
 import { getActiveJobByHandle, createJob } from '../../db/repositories/hunterJob.repository.js';
 import { hunterQueue, JOB_QUEUES } from '../../jobs/queue.js';
 import { addClient, removeClient } from '../../realtime/sseHub.js';
+
+import { submissionResult, knownSolvedProblem } from '../../engine/progression.js';
 
 const router = Router();
 
@@ -15,10 +17,10 @@ async function enqueueRegisterJob(handle) {
   return jobId;
 }
 
-async function enqueueRefreshJob(handle) {
+async function enqueueRefreshJob(handle, rebuild) {
   const jobId = uuidv4();
   await createJob({ _id: jobId, handle: handle.toLowerCase(), type: 'REFRESH' });
-  await hunterQueue.add(JOB_QUEUES.HUNTER_JOBS, { type: 'REFRESH', handle: handle.toLowerCase(), jobId }, { jobId });
+  await hunterQueue.add(JOB_QUEUES.HUNTER_JOBS, { type: 'REFRESH', handle: handle.toLowerCase(), jobId, rebuild }, { jobId });
   return jobId;
 }
 
@@ -107,12 +109,62 @@ router.post('/hunter/:handle/refresh', async (req, res, next) => {
     // Set lastManualRefreshAt right now to prevent double clicks
     await updateLastManualRefresh(handle);
 
-    const jobId = await enqueueRefreshJob(handle);
+    const jobId = await enqueueRefreshJob(handle, req.query.rebuild === '1');
     return res.status(202).json({
       status: 'PROCESSING',
       jobId,
       estimatedTime: 15
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Read ahead while a hunter is attempting a problem. This is a cheap
+// checkpoint lookup, never an XP award or a Codeforces/history refresh.
+router.get('/hunter/:handle/reward-preview/:contestId/:index', async (req, res, next) => {
+  try {
+    const handle = req.params.handle.toLowerCase();
+    const contestId = Number(req.params.contestId);
+    const index = req.params.index.toUpperCase();
+    if (!/^[a-z0-9_.-]{1,24}$/i.test(handle) || !/^\d+$/.test(req.params.contestId) ||
+        !Number.isSafeInteger(contestId) || contestId <= 0 || !/^[A-Z][A-Z0-9]{0,15}$/.test(index)) {
+      return res.status(400).json({ error: 'Invalid handle or problem identifier' });
+    }
+    const profile = await getRewardPreviewState(handle, contestId, index);
+    if (!profile) return res.status(404).json({ error: 'Hunter not registered' });
+    const checkpoint = profile.progression;
+    // Mongo omits an unpopulated nested field in a selective projection.
+    // A versioned checkpoint still establishes non-membership in that field.
+    const state = checkpoint?.version === 1 ? {
+      version: 1,
+      solvedMasks: checkpoint.solvedMasks || {},
+      otherProblems: checkpoint.otherProblems || []
+    } : null;
+    return res.json({
+      currentRating: Number.isFinite(profile.currentRating) ? profile.currentRating : null,
+      alreadySolved: knownSolvedProblem(state, contestId, index)
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// The browser supplies only an identifier. Verdict, difficulty, history and XP
+// all come from Codeforces in the worker. Repeated signals share a hunter job.
+router.post('/hunter/:handle/submissions/:id', async (req, res, next) => {
+  try {
+    const handle = req.params.handle.toLowerCase();
+    const id = Number(req.params.id);
+    if (!/^[a-z0-9_.-]{1,24}$/i.test(handle) || !/^\d+$/.test(req.params.id) || !Number.isSafeInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'Invalid handle or submission ID' });
+    }
+    const state = await getSubmissionState(handle);
+    if (!state) return res.status(404).json({ error: 'Register this hunter first' });
+    const result = submissionResult(state, id);
+    if (result) return res.json(result);
+    await hunterQueue.add(JOB_QUEUES.HUNTER_JOBS, { type: 'SUBMISSION', handle }, { jobId: 'submissions-' + handle });
+    return res.status(202).json({ status: 'PROCESSING' });
   } catch (err) {
     next(err);
   }
