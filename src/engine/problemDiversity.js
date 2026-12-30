@@ -34,9 +34,9 @@ export function computeProblemDiversity(monsterDistribution) {
   return Math.min(Math.round(score), 100);
 }
 
-// Level progression measures demonstrated breadth rather than the entropy of
-// a small sample. One solve can fill only 1/10 of one standard rating bucket.
-// Keep the original entropy statistic for the profile and Mana assessment.
+// Progression (both level and Mana) measures demonstrated breadth rather
+// than the entropy of a small sample. One solve fills only 1/10 of one
+// standard rating bucket. Preserve the descriptive entropy score in the HUD.
 export function computeLevelDiversity(monsterDistribution) {
   const buckets = 26; // Codeforces ratings 800 through 3300
   const consistentSolves = 10;

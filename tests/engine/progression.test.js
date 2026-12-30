@@ -65,7 +65,7 @@ test('bounded receipts age out without losing solved bits or re-awarding XP', ()
   expect(submissionResult(state, 80).xp).toBe(0);
 });
 
-test('a first 800 in a new difficulty bucket cannot cause a multi-level jump', () => {
+test('a first 800 in a new difficulty bucket cannot spike level or Mana', () => {
   const data = {
     userInfo: { handle: 'Hunter', rating: 1200 },
     userRating: history,
@@ -79,11 +79,18 @@ test('a first 800 in a new difficulty bucket cannot cause a multi-level jump', (
   expect(after.hunterLevel - original.hunterLevel).toBeLessThanOrEqual(1);
   expect(after.hunterLevel).toBeGreaterThanOrEqual(original.hunterLevel);
   expect(after.progression.totalXP - original.progression.totalXP).toBe(50);
+  // Default Mana scale: 50 XP plus one coverage slot, one active day and
+  // minimal combat proficiency is a small change, not a 175-point jump.
+  expect(after.manaPower - original.manaPower).toBeGreaterThanOrEqual(0);
+  expect(after.manaPower - original.manaPower).toBeLessThanOrEqual(6);
+  expect(after.peakManaPower - original.peakManaPower).toBeLessThanOrEqual(6);
   const replay = computeHunterProfile({ ...data, userStatus: [easy] }, after, {}, after.progression);
   expect(replay.hunterLevel).toBe(after.hunterLevel);
+  expect(replay.manaPower).toBe(after.manaPower);
   expect(replay.progression.totalXP).toBe(after.progression.totalXP);
   const rebuilt = computeHunterProfile({ ...data, userStatus: [...data.userStatus, easy] });
   expect(after.hunterLevel).toBe(rebuilt.hunterLevel);
+  expect(after.manaPower).toBe(rebuilt.manaPower);
 });
 
 test('recalibration drops a legacy inflated level without resetting combat history or XP', () => {
@@ -104,7 +111,30 @@ test('large easy-problem histories still gain at most one level per first solve'
     const next = computeHunterProfile({ ...data, userStatus: [sub] }, profile, {}, profile.progression);
     expect(next.hunterLevel - profile.hunterLevel).toBeGreaterThanOrEqual(0);
     expect(next.hunterLevel - profile.hunterLevel).toBeLessThanOrEqual(1);
+    expect(next.manaPower - profile.manaPower).toBeGreaterThanOrEqual(0);
+    expect(next.manaPower - profile.manaPower).toBeLessThanOrEqual(9);
+    expect(next.peakManaPower - profile.peakManaPower).toBeLessThanOrEqual(9);
     profile = next;
   }
   expect(profile.progression.totalXP).toBe(25000);
+});
+
+test('Mana-only upgrade retains the existing level model, checkpoint and XP', () => {
+  const data = {
+    userInfo: { handle: 'Hunter', rating: 1200 },
+    userRating: history,
+    userStatus: [accepted(1, 'A')]
+  };
+  const baseline = computeHunterProfile(data);
+  const previous = {
+    ...baseline,
+    hunterLevel: baseline.hunterLevel + 1, // held level after an earlier decay
+    manaPower: baseline.manaPower + 100, // inflated former entropy calculation
+    metadata: { ...baseline.metadata, engineVersion: '1.2.0' }
+  };
+  const migrated = computeHunterProfile({ ...data, userStatus: [] }, previous, {}, previous.progression);
+  expect(migrated.metadata.engineVersion).toBe('1.2.1');
+  expect(migrated.hunterLevel).toBe(previous.hunterLevel);
+  expect(migrated.manaPower).toBe(baseline.manaPower);
+  expect(migrated.progression).toEqual(baseline.progression);
 });

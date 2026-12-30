@@ -7,7 +7,7 @@ import { computeHighestConsistentDifficulty } from './highestConsistentDifficult
 import { computeContestExperience } from './contestExperience.js';
 import { computeHunterLevel } from './hunterLevel.js';
 import { computeManaPower } from './manaPower.js';
-import { CURRENT_ENGINE_VERSION } from './engineVersion.js';
+import { CURRENT_ENGINE_VERSION, isCompatibleProgressionEngine } from './engineVersion.js';
 
 /**
  * Computes a full Hunter Profile from raw collected data.
@@ -28,6 +28,9 @@ export function computeHunterProfile(collectedData, previousProfile = null, conf
   const combatProficiency = computeCombatProficiency(monsterDistribution);
   const { activeDays, currentStreak, longestStreak } = streaksFromMasks(progression.dayMasks);
   const problemDiversityScore = computeProblemDiversity(monsterDistribution);
+  // Entropy remains a descriptive profile statistic, not a progression input.
+  // A single new difficulty bucket must not spike either level or Mana Power.
+  const sustainedDiversityScore = computeLevelDiversity(monsterDistribution);
   
   const hcdThreshold = config.highestConsistentDifficultyThreshold || 10;
   const highestConsistentDifficulty = computeHighestConsistentDifficulty(monsterDistribution, hcdThreshold);
@@ -45,7 +48,7 @@ export function computeHunterProfile(collectedData, previousProfile = null, conf
 
   // Recalibrate a profile once on an engine upgrade instead of allowing an
   // inflated legacy level/decay floor to persist indefinitely.
-  const sameLevelModel = previousProfile?.metadata?.engineVersion === CURRENT_ENGINE_VERSION;
+  const sameLevelModel = isCompatibleProgressionEngine(previousProfile?.metadata?.engineVersion);
   const prevLevel = sameLevelModel ? previousProfile.hunterLevel : 0;
 
   const currentRating = userInfo.rating || 0;
@@ -54,7 +57,7 @@ export function computeHunterProfile(collectedData, previousProfile = null, conf
   const levelInputs = {
     xpBonus,
     rating: currentRating,
-    problemDiversityScore: computeLevelDiversity(monsterDistribution),
+    problemDiversityScore: sustainedDiversityScore,
     contestExperienceScore,
     activeDays,
     combatProficiency,
@@ -74,7 +77,7 @@ export function computeHunterProfile(collectedData, previousProfile = null, conf
     rating: currentRating,
     combatProficiency,
     contestExperienceScore,
-    problemDiversityScore,
+    problemDiversityScore: sustainedDiversityScore,
     activeDays
   }, config);
 
@@ -83,7 +86,7 @@ export function computeHunterProfile(collectedData, previousProfile = null, conf
     rating: maxRating,
     combatProficiency,
     contestExperienceScore,
-    problemDiversityScore,
+    problemDiversityScore: sustainedDiversityScore,
     activeDays
   }, config);
 

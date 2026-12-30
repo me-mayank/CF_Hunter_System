@@ -9,7 +9,7 @@ import { emitEvent } from '../realtime/sseHub.js';
 import { HunterNotFoundError } from '../collector/codeforcesClient.js';
 
 import { fetchBoundary } from '../engine/progression.js';
-import { CURRENT_ENGINE_VERSION } from '../engine/engineVersion.js';
+import { isCompatibleProgressionEngine } from '../engine/engineVersion.js';
 
 async function updateStage(jobId, handle, stage, payload = null) {
   if (!jobId) return;
@@ -22,7 +22,7 @@ export async function processHunterJob(job) {
   
   try {
     const previous = await getHunterForSync(handle);
-    const compatible = previous?.metadata?.engineVersion === CURRENT_ENGINE_VERSION && previous.progression?.version === 1;
+    const compatible = isCompatibleProgressionEngine(previous?.metadata?.engineVersion) && previous.progression?.version === 1;
     const checkpoint = compatible && !job.data.rebuild ? previous.progression : null;
     const config = await getAllConfig();
 

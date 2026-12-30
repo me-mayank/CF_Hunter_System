@@ -40,6 +40,8 @@ test('submission signal, queued legacy rebuild, receipt, incremental duplicate a
   expect(profile.progression).toBeUndefined();
   expect(profile.metadata.registeredAt).toBe('2025-01-01');
   expect((await signal(1)).body).toEqual({ id: 1, status: 'VERIFIED', verdict: 'OK', xp: 200 });
+  // The Mana-only upgrade must reuse the 1.2.0 checkpoint.
+  stored.metadata.engineVersion = '1.2.0';
   submissions.unshift({ ...submissions[0], id: 2 });
   expect((await signal(2)).statusCode).toBe(202);
   await processHunterJob(job);
