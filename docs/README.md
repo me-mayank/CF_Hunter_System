@@ -1,6 +1,6 @@
 # Hunter Engine API Documentation
 
-This directory contains the OpenAPI 3.0 specification for the Hunter Engine backend.
+This directory contains the OpenAPI 3.0 specification for the Hunter Engine backend and the [current technical design](design.md), including the storage schema, incremental history merge, reward verification, migration and development test plan.
 
 ## Viewing the Docs
 

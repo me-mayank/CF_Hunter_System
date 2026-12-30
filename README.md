@@ -57,17 +57,18 @@ npm test
 - `GET /hunter/:handle/status` - Check the sync job status.
 - `POST /hunter/:handle/refresh` - Enqueue an incremental refresh job.
 - `POST /hunter/:handle/submissions/:id` verifies one registered hunter’s submission. The extension can repeat the same request after a 202 to retrieve its verdict and XP.
+- `GET /hunter/:handle/reward-preview/:contestId/:index` - Read-only prior-solve hint and current rating for optimistic XP feedback.
 - `GET /hunter/:handle/events` - SSE endpoint to stream job progress.
 - `GET /hunter/:handleA/compare/:handleB` - Compare two hunters.
 
 ## Engine Architecture
 
-The core gamification logic lives in `src/engine/`. These are pure functions that take Codeforces API payloads and return computed metrics. They are fully unit-tested and have zero side effects (no database or network calls).
+The core gamification logic lives in `src/engine/`. See the [technical design](docs/design.md) for current checkpoint layout, incremental history merge, verified XP, level/Mana calibration, API contracts, limitations and environment/test handoff. The metrics engine has no database or network calls.
 
 
 ## Hunter progression
 
-Registration and the first refresh of a legacy profile build a checkpoint from public Codeforces history. Later jobs fetch newer pages and revisit outstanding verdicts. A first accepted solve earns XP once per problem. A repeat AC can still extend the activity streak. Hunter Level and Mana Power use the verified total internally.
+Registration and the first refresh of a legacy profile build a checkpoint from public Codeforces history. Later jobs fetch newer submission pages and revisit outstanding verdicts; current user info and rating history are still fetched. A first accepted solve earns XP once per problem. A repeat AC can still extend the activity streak. Hunter Level and Mana Power use the verified total internally.
 
 Rated solves earn `round(100 × 2^((problem rating − hunter rating) / 400))`, limited to 10–500 XP. Rating history supplies the hunter’s rating at submission time. The starting rating is 800 and an unrated problem awards 25 XP. The progression bonus adds `10 × totalXP / (10000 + totalXP)` points to the existing level and mana scores before their 100-point cap and mana scaling.
 
