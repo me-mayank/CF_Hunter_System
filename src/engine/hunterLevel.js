@@ -38,5 +38,6 @@ export function computeHunterLevel(
   const decayFloor = config.hunterLevelDecayFloor || 0.98;
   const newLevel = Math.max(Math.min(100, rawLevel + xpBonus), previousHunterLevel * decayFloor);
 
-  return Math.round(newLevel);
+  // Whole levels are earned only when the fractional score crosses a threshold.
+  return Math.floor(newLevel);
 }

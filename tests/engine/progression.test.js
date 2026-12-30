@@ -64,3 +64,47 @@ test('bounded receipts age out without losing solved bits or re-awarding XP', ()
   expect(submissionResult(state, 1)).toEqual({ status: 'OUTSIDE_RECENT_HISTORY' });
   expect(submissionResult(state, 80).xp).toBe(0);
 });
+
+test('a first 800 in a new difficulty bucket cannot cause a multi-level jump', () => {
+  const data = {
+    userInfo: { handle: 'Hunter', rating: 1200 },
+    userRating: history,
+    userStatus: [accepted(1, 'A')]
+  };
+  const original = computeHunterProfile(data);
+  const easy = { ...accepted(2, 'B', 31), problem: { contestId: 1, index: 'B', rating: 800 } };
+  const after = computeHunterProfile({ ...data, userStatus: [easy] }, original, {}, original.progression);
+  // The old entropy-based level formula would massively reward a new bucket.
+  expect(after.problemDiversityScore - original.problemDiversityScore).toBeGreaterThan(20);
+  expect(after.hunterLevel - original.hunterLevel).toBeLessThanOrEqual(1);
+  expect(after.hunterLevel).toBeGreaterThanOrEqual(original.hunterLevel);
+  expect(after.progression.totalXP - original.progression.totalXP).toBe(50);
+  const replay = computeHunterProfile({ ...data, userStatus: [easy] }, after, {}, after.progression);
+  expect(replay.hunterLevel).toBe(after.hunterLevel);
+  expect(replay.progression.totalXP).toBe(after.progression.totalXP);
+  const rebuilt = computeHunterProfile({ ...data, userStatus: [...data.userStatus, easy] });
+  expect(after.hunterLevel).toBe(rebuilt.hunterLevel);
+});
+
+test('recalibration drops a legacy inflated level without resetting combat history or XP', () => {
+  const data = { userInfo: { handle: 'Hunter', rating: 1200 }, userRating: history, userStatus: [accepted(1, 'A')] };
+  const correct = computeHunterProfile(data);
+  const legacy = { ...correct, hunterLevel: 90, metadata: { ...correct.metadata, engineVersion: '1.1.0' } };
+  const migrated = computeHunterProfile(data, legacy);
+  expect(migrated.hunterLevel).toBe(correct.hunterLevel);
+  expect(migrated.progression.totalXP).toBe(correct.progression.totalXP);
+  expect(migrated.monsterDistribution).toEqual(correct.monsterDistribution);
+});
+
+test('large easy-problem histories still gain at most one level per first solve', () => {
+  const data = { userInfo: { handle: 'Hunter', rating: 800 }, userRating: [], userStatus: [] };
+  let profile = computeHunterProfile(data);
+  for (let id = 1; id <= 250; id++) {
+    const sub = { ...accepted(id, 'A', id + 10), problem: { contestId: id, index: 'A', rating: 800 } };
+    const next = computeHunterProfile({ ...data, userStatus: [sub] }, profile, {}, profile.progression);
+    expect(next.hunterLevel - profile.hunterLevel).toBeGreaterThanOrEqual(0);
+    expect(next.hunterLevel - profile.hunterLevel).toBeLessThanOrEqual(1);
+    profile = next;
+  }
+  expect(profile.progression.totalXP).toBe(25000);
+});

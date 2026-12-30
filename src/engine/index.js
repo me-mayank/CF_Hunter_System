@@ -2,7 +2,7 @@ import { advanceProgression, streaksFromMasks } from './progression.js';
 import { affinitiesFromTags } from './skillAffinities.js';
 import { computeHunterRank } from './hunterRank.js';
 import { computeCombatProficiency } from './combatProficiency.js';
-import { computeProblemDiversity } from './problemDiversity.js';
+import { computeProblemDiversity, computeLevelDiversity } from './problemDiversity.js';
 import { computeHighestConsistentDifficulty } from './highestConsistentDifficulty.js';
 import { computeContestExperience } from './contestExperience.js';
 import { computeHunterLevel } from './hunterLevel.js';
@@ -43,7 +43,10 @@ export function computeHunterProfile(collectedData, previousProfile = null, conf
   const skillAffinities = affinitiesFromTags(rawTagCounts);
   const xpBonus = 10 * progression.totalXP / (10000 + progression.totalXP);
 
-  const prevLevel = previousProfile ? previousProfile.hunterLevel : 0;
+  // Recalibrate a profile once on an engine upgrade instead of allowing an
+  // inflated legacy level/decay floor to persist indefinitely.
+  const sameLevelModel = previousProfile?.metadata?.engineVersion === CURRENT_ENGINE_VERSION;
+  const prevLevel = sameLevelModel ? previousProfile.hunterLevel : 0;
 
   const currentRating = userInfo.rating || 0;
   const maxRating = userInfo.maxRating || userInfo.rating || 0;
@@ -51,7 +54,7 @@ export function computeHunterProfile(collectedData, previousProfile = null, conf
   const levelInputs = {
     xpBonus,
     rating: currentRating,
-    problemDiversityScore,
+    problemDiversityScore: computeLevelDiversity(monsterDistribution),
     contestExperienceScore,
     activeDays,
     combatProficiency,
@@ -59,8 +62,10 @@ export function computeHunterProfile(collectedData, previousProfile = null, conf
   };
   // Replaying the same inputs must not apply the decay floor a second time.
   const levelTarget = computeHunterLevel({ ...levelInputs, previousHunterLevel: 0 }, config);
-  const hunterLevel = previousProfile?.progression?.levelTarget === levelTarget
-    ? prevLevel
+  const previousTarget = previousProfile?.progression?.levelTarget;
+  // Gains cannot lower a held level after an earlier rating-related decay.
+  const hunterLevel = sameLevelModel && Number.isFinite(previousTarget) && levelTarget >= previousTarget
+    ? Math.max(prevLevel, levelTarget)
     : computeHunterLevel(levelInputs, config);
   progression.levelTarget = levelTarget;
 
