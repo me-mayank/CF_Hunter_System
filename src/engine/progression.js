@@ -18,6 +18,18 @@ function rememberProblem(state, problem, otherProblems) {
   return true;
 }
 
+// Read-only first-solve hint from the persisted checkpoint. Absence in a
+// checkpoint is not final verification: new submissions may still be queued.
+export function knownSolvedProblem(state, contestId, index) {
+  if (state?.version !== 1) return null;
+  if (/^[A-Z]$/.test(index)) {
+    if (!state.solvedMasks) return null;
+    return !!((state.solvedMasks[contestId] || 0) & (1 << (index.charCodeAt(0) - 65)));
+  }
+  if (!Array.isArray(state.otherProblems)) return null;
+  return state.otherProblems.includes(problemKey({ contestId, index }));
+}
+
 export function rewardXP(problemRating, hunterRating) {
   if (!problemRating) return 25;
   return Math.round(Math.max(10, Math.min(500, 100 * 2 ** ((problemRating - (hunterRating || 800)) / 400))));

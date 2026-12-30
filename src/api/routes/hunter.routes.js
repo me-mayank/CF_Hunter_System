@@ -1,11 +1,11 @@
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { getHunterByHandle, getSubmissionState, updateLastManualRefresh } from '../../db/repositories/hunter.repository.js';
+import { getHunterByHandle, getSubmissionState, getRewardPreviewState, updateLastManualRefresh } from '../../db/repositories/hunter.repository.js';
 import { getActiveJobByHandle, createJob } from '../../db/repositories/hunterJob.repository.js';
 import { hunterQueue, JOB_QUEUES } from '../../jobs/queue.js';
 import { addClient, removeClient } from '../../realtime/sseHub.js';
 
-import { submissionResult } from '../../engine/progression.js';
+import { submissionResult, knownSolvedProblem } from '../../engine/progression.js';
 
 const router = Router();
 
@@ -114,6 +114,36 @@ router.post('/hunter/:handle/refresh', async (req, res, next) => {
       status: 'PROCESSING',
       jobId,
       estimatedTime: 15
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Read ahead while a hunter is attempting a problem. This is a cheap
+// checkpoint lookup, never an XP award or a Codeforces/history refresh.
+router.get('/hunter/:handle/reward-preview/:contestId/:index', async (req, res, next) => {
+  try {
+    const handle = req.params.handle.toLowerCase();
+    const contestId = Number(req.params.contestId);
+    const index = req.params.index.toUpperCase();
+    if (!/^[a-z0-9_.-]{1,24}$/i.test(handle) || !/^\d+$/.test(req.params.contestId) ||
+        !Number.isSafeInteger(contestId) || contestId <= 0 || !/^[A-Z][A-Z0-9]{0,15}$/.test(index)) {
+      return res.status(400).json({ error: 'Invalid handle or problem identifier' });
+    }
+    const profile = await getRewardPreviewState(handle, contestId, index);
+    if (!profile) return res.status(404).json({ error: 'Hunter not registered' });
+    const checkpoint = profile.progression;
+    // Mongo omits an unpopulated nested field in a selective projection.
+    // A versioned checkpoint still establishes non-membership in that field.
+    const state = checkpoint?.version === 1 ? {
+      version: 1,
+      solvedMasks: checkpoint.solvedMasks || {},
+      otherProblems: checkpoint.otherProblems || []
+    } : null;
+    return res.json({
+      currentRating: Number.isFinite(profile.currentRating) ? profile.currentRating : null,
+      alreadySolved: knownSolvedProblem(state, contestId, index)
     });
   } catch (err) {
     next(err);

@@ -12,6 +12,7 @@ jest.unstable_mockModule('../../src/db/repositories/hunter.repository.js', () =>
   getHunterByHandle: async () => stored,
   getHunterForSync: async () => structuredClone(stored),
   getSubmissionState: async handle => handle === 'hunter' ? stored.progression || {} : null,
+  getRewardPreviewState: async handle => handle === 'hunter' ? structuredClone(stored) : null,
   saveCheckpoint: async profile => { stored = profile; },
   updateLastManualRefresh: jest.fn()
 }));
@@ -51,4 +52,24 @@ test('submission signal, queued legacy rebuild, receipt, incremental duplicate a
   expect(stored.progression.totalXP).toBe(200);
   expect(stored.problemsDefeated).toBe(1);
   expect(emitEvent.mock.calls.some(([, , payload]) => payload?.progression)).toBe(false);
+});
+
+test('reward preflight reads known solve membership without queueing or granting XP', async () => {
+  const previewRoute = router.stack.find(layer => layer.route?.path === '/hunter/:handle/reward-preview/:contestId/:index').route;
+  async function preview(contestId, index, handle = 'hunter') {
+    const res = { statusCode: 200, status(n) { this.statusCode = n; return this; }, json(body) { this.body = body; } };
+    await previewRoute.stack[0].handle({ params: { handle, contestId: String(contestId), index } }, res, error => { throw error; });
+    return res;
+  }
+  stored = { handle: 'hunter', currentRating: 1200 };
+  expect((await preview(1, 'A')).body).toEqual({ currentRating: 1200, alreadySolved: null });
+  stored.progression = { version: 1, solvedMasks: { 1: 1 }, otherProblems: ['1/B1'], totalXP: 200 };
+  const queueCount = add.mock.calls.length;
+  expect((await preview(1, 'A')).body).toEqual({ currentRating: 1200, alreadySolved: true });
+  expect((await preview(1, 'B')).body.alreadySolved).toBe(false);
+  expect((await preview(1, 'A1')).body.alreadySolved).toBe(false);
+  expect((await preview(1, 'A', 'other')).statusCode).toBe(404);
+  expect((await preview('bad', 'A')).statusCode).toBe(400);
+  expect(add.mock.calls).toHaveLength(queueCount);
+  expect(stored.progression.totalXP).toBe(200);
 });

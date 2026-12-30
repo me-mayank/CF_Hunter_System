@@ -1,5 +1,5 @@
 import { jest } from '@jest/globals';
-import { advanceProgression, fetchBoundary, submissionResult, rewardXP, streaksFromMasks } from '../../src/engine/progression.js';
+import { advanceProgression, fetchBoundary, submissionResult, rewardXP, streaksFromMasks, knownSolvedProblem } from '../../src/engine/progression.js';
 import { computeHunterProfile } from '../../src/engine/index.js';
 import { fetchUserStatus } from '../../src/collector/fetchUserStatus.js';
 
@@ -137,4 +137,16 @@ test('Mana-only upgrade retains the existing level model, checkpoint and XP', ()
   expect(migrated.hunterLevel).toBe(previous.hunterLevel);
   expect(migrated.manaPower).toBe(baseline.manaPower);
   expect(migrated.progression).toEqual(baseline.progression);
+});
+
+test('read-only solve hints distinguish letter and exact variant keys', () => {
+  const state = advanceProgression([accepted(1, 'A'), accepted(2, 'A1')], history);
+  const before = structuredClone(state);
+  expect(knownSolvedProblem(null, 1, 'A')).toBeNull();
+  expect(knownSolvedProblem(state, 1, 'A')).toBe(true);
+  expect(knownSolvedProblem(state, 1, 'B')).toBe(false);
+  expect(knownSolvedProblem(state, 1, 'A1')).toBe(true);
+  expect(knownSolvedProblem(state, 1, 'A2')).toBe(false);
+  expect(knownSolvedProblem(state, 2, 'A')).toBe(false);
+  expect(state).toEqual(before);
 });

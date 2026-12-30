@@ -51,3 +51,10 @@ export async function getSubmissionState(handle) {
   const profile = await Hunter.findById(handle).select('progression.recent progression.pending progression.lastSubmissionId').lean();
   return profile ? profile.progression || {} : null;
 }
+
+// Reward preflight needs only a rating and the relevant solved-key checkpoint.
+// Do not fetch the full profile, trigger a sync, or expose the solved masks.
+export function getRewardPreviewState(handle, contestId, index) {
+  const solvedField = /^[A-Z]$/.test(index) ? 'progression.solvedMasks.' + contestId : 'progression.otherProblems';
+  return Hunter.findById(handle.toLowerCase()).select('currentRating progression.version ' + solvedField).lean();
+}
