@@ -1,8 +1,7 @@
 import { Queue, Worker } from 'bullmq';
 import Redis from 'ioredis';
 import { config } from '../config/index.js';
-import { processRegisterJob } from './registerHunter.job.js';
-import { processRefreshJob } from './refreshHunter.job.js';
+import { processHunterJob } from './processHunter.job.js';
 
 export const JOB_QUEUES = {
   HUNTER_JOBS: 'hunter-jobs'
@@ -34,12 +33,8 @@ export function startWorker() {
   worker = new Worker(JOB_QUEUES.HUNTER_JOBS, async (job) => {
     const { type } = job.data;
     
-    if (type === 'REGISTER') {
-      return processRegisterJob(job);
-    } else if (type === 'REFRESH') {
-      return processRefreshJob(job);
-    }
-    
+    if (['REGISTER', 'REFRESH', 'SUBMISSION'].includes(type)) return processHunterJob(job);
+
     throw new Error(`Unknown job type: ${type}`);
   }, {
     connection,

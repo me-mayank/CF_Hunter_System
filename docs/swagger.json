@@ -39,6 +39,23 @@
         }
       }
     },
+    "/hunter/{handle}/submissions/{id}": {
+      "post": {
+        "tags": ["Hunter"],
+        "summary": "Verify a recent submission and queue incremental progression if needed",
+        "parameters": [
+          { "name": "handle", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": { "description": "VERIFIED with id, verdict and xp, or OUTSIDE_RECENT_HISTORY when no receipt is retained" },
+          "202": { "description": "Processing. Retry with the same submission ID." },
+          "400": { "description": "Invalid handle or submission ID" },
+          "404": { "description": "Hunter has not registered" },
+          "429": { "description": "Rate limit reached" }
+        }
+      }
+    },
     "/hunter/{handle}": {
       "get": {
         "tags": ["Hunter"],
@@ -143,6 +160,7 @@
         "summary": "Refresh Hunter Profile",
         "description": "Enqueues a background job to incrementally refresh the profile from Codeforces.",
         "parameters": [
+          { "name": "rebuild", "in": "query", "schema": { "type": "string", "enum": ["1"] }, "description": "Re-read full history to reconcile historical rejudges or difficulty changes" },
           {
             "name": "handle",
             "in": "path",

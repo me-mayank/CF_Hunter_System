@@ -1,0 +1,66 @@
+import { jest } from '@jest/globals';
+import { advanceProgression, fetchBoundary, submissionResult, rewardXP, streaksFromMasks } from '../../src/engine/progression.js';
+import { computeHunterProfile } from '../../src/engine/index.js';
+import { fetchUserStatus } from '../../src/collector/fetchUserStatus.js';
+
+const accepted = (id, index, day = 30) => ({
+  id, verdict: 'OK', creationTimeSeconds: day * 86400,
+  problem: { contestId: 1, index, rating: 1600, tags: ['math'] }
+});
+const history = [{ ratingUpdateTimeSeconds: 86400, newRating: 1200 }];
+
+test('pending verdicts hold only dependent solves and resume across a checkpoint', () => {
+  const a = accepted(10, 'A', 29);
+  const b = accepted(11, 'A', 30);
+  const c = accepted(12, 'A1', 31);
+  const initial = advanceProgression([c, b, { ...a, verdict: 'TESTING' }], history);
+  expect(initial.pending).toEqual([10, 11]);
+  expect(fetchBoundary(initial)).toBe(9);
+  expect(submissionResult(initial, 11)).toBeNull();
+  expect(submissionResult(initial, 12).xp).toBe(200);
+  const resumed = advanceProgression([c, b, a, a], history, initial);
+  expect(resumed).toEqual(advanceProgression([a, b, c], history));
+  expect(submissionResult(resumed, 11).xp).toBe(0);
+  expect(resumed.totalXP).toBe(400);
+  expect(streaksFromMasks(resumed.dayMasks)).toEqual({ activeDays: 3, currentStreak: 3, longestStreak: 3 });
+  expect(advanceProgression([c], history, resumed)).toEqual(resumed);
+  expect(initial.pending).toEqual([10, 11]);
+});
+
+test('legacy profiles build a checkpoint and keep registration and awards', () => {
+  const data = { userStatus: [accepted(1, 'Z')], userRating: history, userInfo: { handle: 'Hunter', rating: 1200 } };
+  const previous = { hunterLevel: 95, achievements: ['Veteran'], metadata: { registeredAt: '2025-01-01' } };
+  const profile = computeHunterProfile(data, previous);
+  expect(profile.metadata.registeredAt).toBe(previous.metadata.registeredAt);
+  expect(profile.achievements).toEqual(previous.achievements);
+  expect(profile.problemsDefeated).toBe(1);
+  const replay = computeHunterProfile({ ...data, userStatus: [] }, profile, {}, profile.progression);
+  expect(replay.progression).toEqual(profile.progression);
+  expect(replay.manaPower).toBe(profile.manaPower);
+  expect(replay.hunterLevel).toBe(profile.hunterLevel);
+});
+
+test('rated rewards follow rating at submission and respect caps, unrated problems and failures', () => {
+  expect([rewardXP(800, 3000), rewardXP(1600, 1600), rewardXP(3200, 800), rewardXP(null, 1000)]).toEqual([10, 100, 500, 25]);
+  const state = advanceProgression([{ ...accepted(1, 'A'), verdict: 'TIME_LIMIT_EXCEEDED' }], []);
+  expect(state.totalXP).toBe(0);
+  expect(submissionResult(state, 1)).toMatchObject({ verdict: 'TIME_LIMIT_EXCEEDED', xp: 0 });
+});
+
+test('paged fetch stops at checkpoint without processing older rows', async () => {
+  const all = Array.from({ length: 250 }, (_, i) => accepted(250 - i, 'C'));
+  const fetch = jest.fn(async (_, { from, count }) => all.slice(from - 1, from - 1 + count));
+  const rows = await fetchUserStatus('hunter', 147, fetch);
+  expect(rows.length).toBe(103);
+  expect(rows.at(-1).id).toBe(148);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+test('bounded receipts age out without losing solved bits or re-awarding XP', () => {
+  const rows = Array.from({ length: 80 }, (_, i) => accepted(i + 1, 'C'));
+  const state = advanceProgression(rows, history);
+  expect(state.recent).toHaveLength(64);
+  expect(state.totalXP).toBe(200);
+  expect(submissionResult(state, 1)).toEqual({ status: 'OUTSIDE_RECENT_HISTORY' });
+  expect(submissionResult(state, 80).xp).toBe(0);
+});

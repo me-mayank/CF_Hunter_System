@@ -15,7 +15,7 @@ import { normalize } from './normalize.js';
  * @returns {number} 
  */
 export function computeHunterLevel(
-  { rating, problemDiversityScore, contestExperienceScore, activeDays, combatProficiency, previousHunterLevel = 0 },
+  { xpBonus = 0, rating, problemDiversityScore, contestExperienceScore, activeDays, combatProficiency, previousHunterLevel = 0 },
   config
 ) {
   // Normalize individual components (0-100)
@@ -36,7 +36,7 @@ export function computeHunterLevel(
   );
 
   const decayFloor = config.hunterLevelDecayFloor || 0.98;
-  const newLevel = Math.max(rawLevel, previousHunterLevel * decayFloor);
+  const newLevel = Math.max(Math.min(100, rawLevel + xpBonus), previousHunterLevel * decayFloor);
 
   return Math.round(newLevel);
 }

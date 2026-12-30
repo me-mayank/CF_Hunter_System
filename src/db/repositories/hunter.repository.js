@@ -27,3 +27,27 @@ export async function updateLastManualRefresh(handle) {
     { $set: { 'metadata.lastManualRefreshAt': new Date() } }
   );
 }
+
+export function getHunterForSync(handle) {
+  return Hunter.findById(handle.toLowerCase()).select('+progression +revision').lean();
+}
+
+// All worker writes compare the revision they read. A racing worker retries
+// from the winner's checkpoint through BullMQ's normal retry path.
+export async function saveCheckpoint(profile, previous) {
+  const { metadata, ...fields } = profile;
+  for (const [key, value] of Object.entries(metadata)) {
+    if (key !== 'lastManualRefreshAt') fields['metadata.' + key] = value;
+  }
+  const result = await Hunter.updateOne(
+    { _id: profile.handle, revision: previous?.revision ?? { $exists: false } },
+    { $set: fields, $inc: { revision: 1 } },
+    { upsert: !previous }
+  );
+  if (!result.matchedCount && !result.upsertedCount) throw new Error('Concurrent hunter update');
+}
+
+export async function getSubmissionState(handle) {
+  const profile = await Hunter.findById(handle).select('progression.recent progression.pending progression.lastSubmissionId').lean();
+  return profile ? profile.progression || {} : null;
+}

@@ -14,7 +14,7 @@ import { normalize } from './normalize.js';
  * @returns {number}
  */
 export function computeManaPower(
-  { rating, combatProficiency, contestExperienceScore, problemDiversityScore, activeDays },
+  { xpBonus = 0, rating, combatProficiency, contestExperienceScore, problemDiversityScore, activeDays },
   config
 ) {
   const ratingScore = normalize(rating, 0, 4000);
@@ -33,5 +33,5 @@ export function computeManaPower(
   // Scale factor to e.g. 0-5000 range
   const scaleFactor = config.manaScaleFactor || 50; 
   
-  return Math.round(manaScore * scaleFactor);
+  return Math.round(Math.min(100, manaScore + xpBonus) * scaleFactor);
 }
