@@ -5,7 +5,7 @@ import { Hunter } from '../../src/db/models/Hunter.model.js';
 
 const NOW = Date.UTC(2027, 0, 1, 12);
 const date = '2027-01-01';
-const snapshot = { version: 1, updatedAt: NOW, buckets: { 1000: [[123, 'A', 'One']], 1100: [[124, 'A1', 'Two']], 1300: [[125, 'B', 'Three']] } };
+const snapshot = { version: 2, updatedAt: NOW, buckets: { 1000: { acd: [[123, 'A', 'One', 1]], cf: [] }, 1100: { acd: [[124, 'A1', 'Two', 2]], cf: [] }, 1300: { acd: [], cf: [[125, 'B', 'Three', 4]] } } };
 const profile = { currentRating: 1100, progression: { version: 1, solvedMasks: {}, otherProblems: [] } };
 function setup(overrides = {}) {
   const catalog = { get: jest.fn(async () => snapshot) };

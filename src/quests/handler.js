@@ -1,5 +1,5 @@
 import { getDailyQuestState } from '../db/repositories/hunter.repository.js';
-import { questCatalog } from './catalog.js';
+import { questCatalog, REFRESH_BACKOFF } from './catalog.js';
 import { generateDailyQuest, validQuestDate } from './generate.js';
 
 // Low-priority optional endpoint. Bound the number of concurrent requests so
@@ -20,7 +20,7 @@ export function createDailyQuestHandler({ catalog = questCatalog, getState = get
     active++;
     try {
       const snapshot = await catalog.get();
-      if (!snapshot) return unavailable(res, 'CATALOG_UNAVAILABLE', 300);
+      if (!snapshot) return unavailable(res, 'CATALOG_UNAVAILABLE', REFRESH_BACKOFF / 1000);
       const profile = await getState(handle);
       if (!profile) return res.status(404).json({ error: { code: 'HUNTER_NOT_REGISTERED' } });
       const quest = generateDailyQuest({ handle, date, profile, snapshot });

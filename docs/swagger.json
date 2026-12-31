@@ -42,8 +42,8 @@
     "/hunter/{handle}/daily-quest": {
       "get": {
         "tags": ["Hunter"],
-        "summary": "Generate a daily quest from the shared rated practice catalogue",
-        "description": "Read-only. Uses the stored solved checkpoint and rating; does not register a hunter, issue XP, or persist an individual quest. Problem eligibility is based on the last synchronized checkpoint.",
+        "summary": "Generate a daily quest from curated ACD ladders with Codeforces fallback",
+        "description": "Read-only. Uses the stored solved checkpoint and rating, a shared ACD-first catalogue and reasoning-tag preference. Assignments are clamped to 800–2500. Does not register a hunter, issue XP, or persist an individual quest. Eligibility is based on the last synchronized checkpoint.",
         "parameters": [
           { "name": "handle", "in": "path", "required": true, "schema": { "type": "string" } },
           { "name": "date", "in": "query", "required": true, "schema": { "type": "string", "format": "date" }, "description": "Device-local calendar date, within one calendar day of UTC." }
@@ -68,7 +68,7 @@
                           "contestId": { "type": "integer" },
                           "index": { "type": "string" },
                           "name": { "type": "string" },
-                          "rating": { "type": "integer" }
+                          "rating": { "type": "integer", "minimum": 800, "maximum": 2500 }
                         }
                       }
                     }

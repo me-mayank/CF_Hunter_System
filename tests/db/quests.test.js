@@ -26,10 +26,10 @@ test('single shared snapshot persists across restart; projected checkpoint exclu
     { contestId: 2, index: 'A1', rating: 1000, name: 'Solved exceptional' },
     { contestId: 3, index: 'B', rating: 1000, name: 'Unsolved' }
   ] });
-  const cache = createCatalogCache({ load: loadQuestCatalog, save: saveQuestCatalog, fetchCatalog, now: () => now });
+  const cache = createCatalogCache({ load: loadQuestCatalog, save: saveQuestCatalog, fetchCatalog, fetchLadders: async () => ({ 1000: [{ contestId: "3", index: "B", name: "Unsolved", rating: 1000, tags: ["math"] }] }), now: () => now });
   const snapshot = await cache.get();
   const restarted = createCatalogCache({ load: loadQuestCatalog, save: saveQuestCatalog,
-    fetchCatalog: async () => { throw new Error('Should not fetch fresh catalog'); }, now: () => now });
+    fetchCatalog: async () => { throw new Error('Should not fetch fresh catalog'); }, fetchLadders: async () => { throw new Error('Should not fetch fresh ladder'); }, now: () => now });
   expect(await restarted.get()).toEqual(snapshot);
   expect(await QuestCatalog.countDocuments()).toBe(1);
   const profile = await getDailyQuestState('Hunter');
