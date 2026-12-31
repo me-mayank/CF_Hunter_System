@@ -259,3 +259,50 @@ the remaining XP using the first-AC hunter rating. At expiry, unresolved
 records finalize at 25 total XP and are removed. Supplementary notification
 receipts are retained for 30 days for offline recovery and filtered on read;
 normal profile refreshes prune old receipts.
+
+## Daily quests (optional, lazy read path)
+
+- `GET /hunter/:handle/daily-quest?date=YYYY-MM-DD`: read-only; one indexed
+  hunter lookup projects only current rating, checkpoint version, solved
+  masks and exceptional problem keys. Accepts the client's actual local
+  calendar date (UTC day plus/minus one). Never registers a hunter, syncs
+  submission history, allocates XP, or enqueues a Redis job.
+- `QuestCatalog` holds a single shared snapshot with 18 rating buckets
+  (800–2500). ACD Ladders v2 is the primary source: one cached, half-open
+  API range per bucket, up to 100 curated problems each. Codeforces
+  `problemset.problems` provides one shared fallback fetch per refresh,
+  up to 50 backup problems per rating (100 when there is no ACD bucket).
+  Duplicates are removed. Compact tuples retain contest ID, index, name
+  and a three-bit focus mask (constructive algorithms, math, number theory);
+  full tags/statistics and raw upstream responses are not persisted.
+- The first quest request restores the snapshot into Node.js RAM, and a
+  version-1 CF-only snapshot is migrated in place. Refresh lazily after
+  24 hours via one in-flight refresh per engine process. The ACD sweep is
+  sequential with a 350 ms gap, short per-request timeout, 25-second
+  overall budget, rotating first rating and circuit break on outage or
+  rate limiting. Serve stale valid data while refreshing; partial source
+  failures preserve cached buckets. A total outage backs off for 30
+  minutes. No timers, per-user catalogue entries, or background queues.
+  The optional catalogue stays separate from `SystemConfig`.
+- Generate up to three distinct checkpoint-unsolved problems at the nearest
+  available 100-point ratings to R−100, R, R+200, clamped individually to
+  800–2500 (unrated baseline 800). At each rating use preferred-tag ACD,
+  other ACD, preferred-tag CF, then other CF. Prefer an as-yet unrepresented
+  reasoning tag among equally rated candidates. If a rating exhausts
+  both sources, search nearby without going below the clamped first
+  target or above 2500 / R+400 (rounded). Return fewer if exhausted.
+  The last synchronized checkpoint may lag CF; authoritative submission
+  verification still decides ordinary XP and first solves. Focus tags
+  are not exposed as solution hints to the browser.
+- Only eight quest HTTP requests may be in flight per engine process.
+  Overload or unavailable catalogue returns 503 with Retry-After. Missing
+  hunter returns 404; uninitialized checkpoint returns 409. Individual
+  quests and progress are not stored server-side.
+- Deployment order: engine first, then extension. Offline tests simulate
+  both sources and do not contact either API. Run `npm test -- --runInBand`
+  against isolated MongoMemoryServer. To measure the selector and synthetic
+  snapshot size, run `NODE_ENV=test node scripts/benchmarkDailyQuests.js`
+  (not a live HTTP/Atlas/Render throughput test).
+
+ACD v2 public API announcement: https://codeforces.com/blog/entry/123976
+Public source schema: https://github.com/i-pranav/ACDLadders/blob/master/backend/src/routes/v2/api/ladder.ts

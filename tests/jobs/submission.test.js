@@ -14,6 +14,7 @@ jest.unstable_mockModule('../../src/db/repositories/hunter.repository.js', () =>
   getDifficultyReceipts: async () => [],
   getSubmissionState: async handle => handle === 'hunter' ? stored.progression || {} : null,
   getRewardPreviewState: async handle => handle === 'hunter' ? structuredClone(stored) : null,
+  getDailyQuestState: async handle => handle === 'hunter' ? structuredClone(stored) : null,
   saveCheckpoint: async profile => { stored = profile; },
   updateLastManualRefresh: jest.fn()
 }));
