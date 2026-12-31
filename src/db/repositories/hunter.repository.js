@@ -66,3 +66,10 @@ export async function getDifficultyReceipts(handle, now = Math.floor(Date.now() 
   if (!profile) return null;
   return (profile.progression?.difficultyReceipts || []).filter(r => r.at > now - 30 * 86400);
 }
+
+// Exactly one indexed, read-only query per quest; no registration/refresh or
+// job creation. Only the compact solved checkpoint and current rating.
+export function getDailyQuestState(handle) {
+  return Hunter.findById(handle.toLowerCase())
+    .select('currentRating progression.version progression.solvedMasks progression.otherProblems').lean();
+}

@@ -4,10 +4,12 @@ import { getHunterByHandle, getDifficultyReceipts, getSubmissionState, getReward
 import { getActiveJobByHandle, createJob } from '../../db/repositories/hunterJob.repository.js';
 import { hunterQueue, JOB_QUEUES } from '../../jobs/queue.js';
 import { addClient, removeClient } from '../../realtime/sseHub.js';
+import { createDailyQuestHandler } from '../../quests/handler.js';
 
 import { submissionResult, knownSolvedProblem } from '../../engine/progression.js';
 
 const router = Router();
+router.get('/hunter/:handle/daily-quest', createDailyQuestHandler());
 
 // Helper to enqueue job safely
 async function enqueueRegisterJob(handle) {

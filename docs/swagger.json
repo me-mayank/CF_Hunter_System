@@ -39,6 +39,51 @@
         }
       }
     },
+    "/hunter/{handle}/daily-quest": {
+      "get": {
+        "tags": ["Hunter"],
+        "summary": "Generate a daily quest from the shared rated practice catalogue",
+        "description": "Read-only. Uses the stored solved checkpoint and rating; does not register a hunter, issue XP, or persist an individual quest. Problem eligibility is based on the last synchronized checkpoint.",
+        "parameters": [
+          { "name": "handle", "in": "path", "required": true, "schema": { "type": "string" } },
+          { "name": "date", "in": "query", "required": true, "schema": { "type": "string", "format": "date" }, "description": "Device-local calendar date, within one calendar day of UTC." }
+        ],
+        "responses": {
+          "200": {
+            "description": "Up to three rated checkpoint-unsolved problems",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["date", "rating", "problems", "catalogUpdatedAt"],
+                  "properties": {
+                    "date": { "type": "string", "format": "date" },
+                    "rating": { "type": "number" },
+                    "catalogUpdatedAt": { "type": "integer", "format": "int64", "description": "Unix milliseconds" },
+                    "problems": {
+                      "type": "array", "maxItems": 3,
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "contestId": { "type": "integer" },
+                          "index": { "type": "string" },
+                          "name": { "type": "string" },
+                          "rating": { "type": "integer" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid handle or date" },
+          "404": { "description": "Hunter not registered" },
+          "409": { "description": "Hunter checkpoint not initialized" },
+          "503": { "description": "Quest generator busy or catalogue unavailable; retry later" }
+        }
+      }
+    },
     "/hunter/{handle}/reward-preview/{contestId}/{index}": {
       "get": {
         "tags": ["Hunter"],

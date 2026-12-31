@@ -259,3 +259,35 @@ the remaining XP using the first-AC hunter rating. At expiry, unresolved
 records finalize at 25 total XP and are removed. Supplementary notification
 receipts are retained for 30 days for offline recovery and filtered on read;
 normal profile refreshes prune old receipts.
+
+## Daily quests (optional, lazy read path)
+
+- `GET /hunter/:handle/daily-quest?date=YYYY-MM-DD`: read-only; one indexed
+  hunter lookup projects only current rating, checkpoint version, solved
+  masks and exceptional problem keys. Accepts the client's actual local
+  calendar date (UTC day plus/minus one). Never registers a hunter, syncs
+  submission history, allocates XP, or enqueues a Redis job.
+- `QuestCatalog` holds a single shared document with up to 100 rated
+  practice problems per 100-point rating bucket (800–3500). Compact tuples:
+  contest ID, problem index, name. Build from the official Codeforces
+  problemset and popularity statistics; keep popular candidates and rotate
+  the remaining sample daily. No external ladder API dependency.
+- The first quest request restores that snapshot to Node.js RAM. Refresh
+  lazily after 24 hours via one in-flight refresh per engine process; serve
+  the previous snapshot while refreshing, back off five minutes on failure.
+  No timer, per-user catalogue entries, or background queue. This keeps the
+  optional catalogue separate from `SystemConfig`, which core jobs query.
+- Generate up to three distinct checkpoint-unsolved problems around the
+  rounded current rating: R−100, R, R+200; 800 baseline if unrated. Search
+  nearest rated buckets within ±400 of that rounded/clamped rating; return
+  fewer if exhausted. Candidate rotation is seeded by handle/day and never
+  requires random database queries. The checkpoint may lag CF; the existing
+  authoritative submission engine still decides ordinary XP/first solves.
+- Only eight quest HTTP requests may be in flight per engine process; an
+  overloaded or unavailable catalogue returns 503 with Retry-After. Missing
+  hunter returns 404; uninitialized checkpoint returns 409. No user quest
+  record is ever stored server-side; the extension persists progress locally.
+- Deployment order: engine first, then extension. Run `npm test -- --runInBand`
+  against isolated MongoMemoryServer. For an offline synthetic CPU-only
+  benchmark, run `NODE_ENV=test node scripts/benchmarkDailyQuests.js`.
+  This script intentionally does not measure live HTTP, Atlas or Render.
