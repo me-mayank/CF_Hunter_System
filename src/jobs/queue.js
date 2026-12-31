@@ -1,13 +1,14 @@
 import { Queue, Worker } from 'bullmq';
 import Redis from 'ioredis';
 import { config } from '../config/index.js';
+import { processDifficultyJob } from './reconcileDifficulty.job.js';
 import { processHunterJob } from './processHunter.job.js';
 
 export const JOB_QUEUES = {
   HUNTER_JOBS: 'hunter-jobs'
 };
 
-const connection = new Redis(config.redisUrl, {
+const connection = process.env.NODE_ENV === 'test' ? null : new Redis(config.redisUrl, {
   maxRetriesPerRequest: null,
   family: 0,
   tls: config.redisUrl && config.redisUrl.startsWith('rediss://') ? { rejectUnauthorized: false } : undefined
@@ -33,6 +34,7 @@ export function startWorker() {
   worker = new Worker(JOB_QUEUES.HUNTER_JOBS, async (job) => {
     const { type } = job.data;
     
+    if (type === 'DIFFICULTY_RECONCILE') return processDifficultyJob();
     if (['REGISTER', 'REFRESH', 'SUBMISSION'].includes(type)) return processHunterJob(job);
 
     throw new Error(`Unknown job type: ${type}`);

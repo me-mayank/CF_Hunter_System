@@ -5,6 +5,14 @@ import { hunterQueue, JOB_QUEUES } from './queue.js';
 import { v4 as uuidv4 } from 'uuid';
 
 export function startScheduler() {
+  // One low-priority shared sweep every 30 minutes. Its catalog cache prevents
+  // checking unresolved problems more than once per four hours.
+  cron.schedule('15,45 * * * *', async () => {
+    try {
+      await hunterQueue.add(JOB_QUEUES.HUNTER_JOBS, { type: 'DIFFICULTY_RECONCILE' },
+        { jobId: 'difficulty-reconciliation', priority: 20, attempts: 1 });
+    } catch (err) { console.error('Difficulty sweep enqueue failed:', err.message); }
+  });
   // Run every hour
   cron.schedule('0 * * * *', async () => {
     console.log('Running scheduled sweep for outdated hunters...');

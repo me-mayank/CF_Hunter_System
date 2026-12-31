@@ -1,7 +1,7 @@
 # Hunter Engine — Technical Design
 
 Implementation reference for the Hunter Progression development branch. Engine model
-version **1.2.1**; persisted progression schema **1**. Updated 31 December 2026.
+version **1.2.2**; persisted progression schema **1**. Updated 31 December 2026.
 The OpenAPI contract lives in [swagger.json](swagger.json).
 
 ## 1. Purpose and ownership
@@ -33,7 +33,7 @@ Express REST → BullMQ / Redis → worker → pure progression + profile engine
   of database/network access; profile timestamps are generated at computation.
 - `src/db/repositories/hunter.repository.js`: MongoDB reads and atomic writes.
 - `src/jobs/queue.js` and `scheduler.js`: REGISTER, REFRESH, SUBMISSION jobs;
-  concurrency 2 and three attempts with exponential backoff, plus an hourly
+  concurrency 2 and three attempts with exponential backoff, a lower-priority DIFFICULTY_RECONCILE job every 30 minutes, plus an hourly
   sweep of up to five profiles not refreshed for 24 hours.
 
 ## 2. Incremental history merge
@@ -47,7 +47,7 @@ accepted submissions rather than trusting old lossy aggregates or just the old
 when rebuilding an existing profile. No raw Codeforces submission payloads are
 stored permanently.
 
-Engine versions 1.2.0 and 1.2.1 share checkpoint format and level model, so a
+Engine versions 1.2.0, 1.2.1 and 1.2.2 share checkpoint format and level model, so a
 Mana-only upgrade from 1.2.0 reuses the checkpoint, XP and existing level instead
 of recollecting all history. Incompatible legacy calculations are recalibrated,
 not protected by an inflated historical level floor.
@@ -126,7 +126,7 @@ XP = round(clamp(100 × 2^((problemRating − ratingAtSubmission) / 400), 10, 50
 
 The latest rating-update timestamp at or before submission time determines the
 hunter rating, with 800 before the first rated contest. An unrated problem earns
-25 XP on first AC. Failed submissions and repeat ACs earn zero; there are no XP
+10 guaranteed XP on a recent first AC, followed by difficulty reconciliation or a 25 XP final fallback at expiry. Historical unrated first ACs older than 30 days receive 25 XP directly. Failed submissions and repeat ACs earn zero; there are no XP
 penalties. Examples for a hunter rated 1200: an 800-rated first solve earns 50 XP,
 1200 earns 100 XP, and 1600 earns 200 XP. The engine independently derives the
 verdict, rating, identity and reward from Codeforces.
@@ -246,3 +246,16 @@ actual Codeforces history; confirm first registration, one first AC, repeat AC,
 WA/TLE, cold server, rejudge rebuild, no duplicated XP/stats and stable level/Mana.
 Verify the revision-checked write with concurrent jobs. Keep production data and
 branch untouched until the owner has reviewed and authorized promotion.
+
+### Delayed metadata finality
+
+See the README's engine 1.2.2 lifecycle. The pending metadata record and
+aggregate reward transition share the existing checkpoint revision CAS; the
+separate shared metadata collection is best-effort cache, not the reward
+authority. The sparse problem-key index implements inverted lookup without
+duplicating a full problem record for every user. A rating discovered within
+30 days upgrades the unrated distribution and tag statistics and awards only
+the remaining XP using the first-AC hunter rating. At expiry, unresolved
+records finalize at 25 total XP and are removed. Supplementary notification
+receipts are retained for 30 days for offline recovery and filtered on read;
+normal profile refreshes prune old receipts.

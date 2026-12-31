@@ -133,7 +133,7 @@ test('Mana-only upgrade retains the existing level model, checkpoint and XP', ()
     metadata: { ...baseline.metadata, engineVersion: '1.2.0' }
   };
   const migrated = computeHunterProfile({ ...data, userStatus: [] }, previous, {}, previous.progression);
-  expect(migrated.metadata.engineVersion).toBe('1.2.1');
+  expect(migrated.metadata.engineVersion).toBe('1.2.2');
   expect(migrated.hunterLevel).toBe(previous.hunterLevel);
   expect(migrated.manaPower).toBe(baseline.manaPower);
   expect(migrated.progression).toEqual(baseline.progression);

@@ -18,11 +18,17 @@ import { CURRENT_ENGINE_VERSION, isCompatibleProgressionEngine } from './engineV
  * @param {object} config - System configuration (weights, thresholds, etc.)
  * @returns {object} Hunter Profile
  */
-export function computeHunterProfile(collectedData, previousProfile = null, config = {}, checkpoint = null) {
+export function computeHunterProfile(collectedData, previousProfile = null, config = {}, checkpoint = null, progressionOverride = null) {
   const { userInfo, userStatus, userRating } = collectedData;
 
   const hunterRank = computeHunterRank(userInfo);
-  const progression = advanceProgression(userStatus, userRating || [], checkpoint);
+  const progression = progressionOverride || advanceProgression(userStatus, userRating || [], checkpoint);
+  // A deliberate full rebuild recalculates historical score but must not erase
+  // an already committed supplemental notification that has not been seen yet.
+  if (!checkpoint && !progressionOverride && previousProfile?.progression?.difficultyReceipts) {
+    progression.difficultyReceipts = previousProfile.progression.difficultyReceipts
+      .filter(receipt => receipt.at > Math.floor(Date.now() / 1000) - 30 * 86400);
+  }
   const monsterDistribution = progression.distribution;
   const problemsDefeated = Object.values(monsterDistribution).reduce((sum, n) => sum + n, 0);
   const combatProficiency = computeCombatProficiency(monsterDistribution);
@@ -39,8 +45,8 @@ export function computeHunterProfile(collectedData, previousProfile = null, conf
   const ratings = Object.keys(monsterDistribution).filter(k => k !== 'unrated').map(k => parseInt(k, 10));
   const highestMonsterDefeated = ratings.length > 0 ? Math.max(...ratings) : 0;
 
-  const contestExperienceScore = computeContestExperience(userRating);
-  const contestsParticipated = userRating ? userRating.length : 0;
+  const contestExperienceScore = progressionOverride ? previousProfile.contestExperienceScore : computeContestExperience(userRating);
+  const contestsParticipated = progressionOverride ? previousProfile.contestsParticipated : (userRating ? userRating.length : 0);
 
   const rawTagCounts = progression.tags;
   const skillAffinities = affinitiesFromTags(rawTagCounts);
@@ -118,8 +124,8 @@ export function computeHunterProfile(collectedData, previousProfile = null, conf
     achievements: previousProfile ? previousProfile.achievements : [],
     metadata: {
       lastSubmissionId: progression.lastSubmissionId,
-      lastContestId: getLatestContestId(userRating),
-      lastUpdated: new Date().toISOString(),
+      lastContestId: progressionOverride ? previousProfile.metadata.lastContestId : getLatestContestId(userRating),
+      lastUpdated: progressionOverride ? previousProfile.metadata.lastUpdated : new Date().toISOString(),
       ...(previousProfile?.metadata?.lastManualRefreshAt && { lastManualRefreshAt: previousProfile.metadata.lastManualRefreshAt }),
       engineVersion: CURRENT_ENGINE_VERSION,
       registeredAt: previousProfile ? previousProfile.metadata.registeredAt : new Date().toISOString()
@@ -130,4 +136,14 @@ export function computeHunterProfile(collectedData, previousProfile = null, conf
 function getLatestContestId(userRating) {
   if (!userRating || userRating.length === 0) return 0;
   return Math.max(...userRating.map(r => r.contestId));
+}
+
+// Recompute from the already verified checkpoint and existing profile stats.
+// No Codeforces user.info, user.status or user.rating request is required.
+export function profileAfterDifficultyReconciliation(previous, progression, config = {}) {
+  const userInfo = {
+    handle: previous.handle, rating: previous.currentRating,
+    maxRating: previous.hunterRank?.rating, maxRank: previous.hunterRank?.rank
+  };
+  return computeHunterProfile({ userInfo, userStatus: [], userRating: [] }, previous, config, null, progression);
 }

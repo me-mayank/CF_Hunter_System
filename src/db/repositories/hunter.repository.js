@@ -58,3 +58,11 @@ export function getRewardPreviewState(handle, contestId, index) {
   const solvedField = /^[A-Z]$/.test(index) ? 'progression.solvedMasks.' + contestId : 'progression.otherProblems';
   return Hunter.findById(handle.toLowerCase()).select('currentRating progression.version ' + solvedField).lean();
 }
+
+// Read-only offline reward recovery. Client acknowledgement is local because
+// the existing public handle API does not authenticate a hunter's identity.
+export async function getDifficultyReceipts(handle, now = Math.floor(Date.now() / 1000)) {
+  const profile = await Hunter.findById(handle.toLowerCase()).select('progression.difficultyReceipts').lean();
+  if (!profile) return null;
+  return (profile.progression?.difficultyReceipts || []).filter(r => r.at > now - 30 * 86400);
+}
