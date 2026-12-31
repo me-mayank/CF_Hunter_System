@@ -44,6 +44,7 @@ export async function cfFetch(endpoint, params = {}) {
 
   const response = await request(url.toString(), {
     method: 'GET',
+    signal: AbortSignal.timeout(30000),
     headers: {
       'Accept': 'application/json',
     },

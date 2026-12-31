@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { getHunterByHandle, getSubmissionState, getRewardPreviewState, updateLastManualRefresh } from '../../db/repositories/hunter.repository.js';
+import { getHunterByHandle, getDifficultyReceipts, getSubmissionState, getRewardPreviewState, updateLastManualRefresh } from '../../db/repositories/hunter.repository.js';
 import { getActiveJobByHandle, createJob } from '../../db/repositories/hunterJob.repository.js';
 import { hunterQueue, JOB_QUEUES } from '../../jobs/queue.js';
 import { addClient, removeClient } from '../../realtime/sseHub.js';
@@ -152,6 +152,26 @@ router.get('/hunter/:handle/reward-preview/:contestId/:index', async (req, res, 
 
 // The browser supplies only an identifier. Verdict, difficulty, history and XP
 // all come from Codeforces in the worker. Repeated signals share a hunter job.
+// One checkpoint read and at most one deduplicated job for a burst of
+// completed verdicts (the extension never supplies authoritative rewards).
+router.post('/hunter/:handle/submissions/batch', async (req, res, next) => {
+  try {
+    const handle = req.params.handle.toLowerCase();
+    const ids = [...new Set(Array.isArray(req.body?.ids) ? req.body.ids : [])];
+    if (!/^[a-z0-9_.-]{1,24}$/i.test(handle) || !ids.length || ids.length > 64 ||
+        ids.some(id => !Number.isSafeInteger(id) || id <= 0)) {
+      return res.status(400).json({ error: 'Invalid handle or submission IDs' });
+    }
+    const state = await getSubmissionState(handle);
+    if (!state) return res.status(404).json({ error: 'Register this hunter first' });
+    const results = ids.map(id => submissionResult(state, id) || { id, status: 'PROCESSING' });
+    if (results.some(result => result.status === 'PROCESSING')) {
+      await hunterQueue.add(JOB_QUEUES.HUNTER_JOBS, { type: 'SUBMISSION', handle }, { jobId: 'submissions-' + handle });
+    }
+    return res.json(results);
+  } catch (err) { next(err); }
+});
+
 router.post('/hunter/:handle/submissions/:id', async (req, res, next) => {
   try {
     const handle = req.params.handle.toLowerCase();
@@ -168,6 +188,16 @@ router.post('/hunter/:handle/submissions/:id', async (req, res, next) => {
   } catch (err) {
     next(err);
   }
+});
+
+router.get('/hunter/:handle/difficulty-rewards', async (req, res, next) => {
+  try {
+    const handle = req.params.handle.toLowerCase();
+    if (!/^[a-z0-9_.-]{1,24}$/i.test(handle)) return res.status(400).json({ error: 'Invalid handle' });
+    const receipts = await getDifficultyReceipts(handle);
+    if (!receipts) return res.status(404).json({ error: 'Hunter not registered' });
+    return res.json(receipts);
+  } catch (err) { next(err); }
 });
 
 router.get('/hunter/:handle/events', (req, res) => {

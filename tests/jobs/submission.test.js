@@ -11,6 +11,7 @@ jest.unstable_mockModule('../../src/collector/fetchUserRating.js', () => ({ fetc
 jest.unstable_mockModule('../../src/db/repositories/hunter.repository.js', () => ({
   getHunterByHandle: async () => stored,
   getHunterForSync: async () => structuredClone(stored),
+  getDifficultyReceipts: async () => [],
   getSubmissionState: async handle => handle === 'hunter' ? stored.progression || {} : null,
   getRewardPreviewState: async handle => handle === 'hunter' ? structuredClone(stored) : null,
   saveCheckpoint: async profile => { stored = profile; },
@@ -72,4 +73,14 @@ test('reward preflight reads known solve membership without queueing or granting
   expect((await preview('bad', 'A')).statusCode).toBe(400);
   expect(add.mock.calls).toHaveLength(queueCount);
   expect(stored.progression.totalXP).toBe(200);
+});
+
+test('batch endpoint returns each receipt and enqueues a single hunter job', async () => {
+  stored = { handle: 'hunter', progression: { lastSubmissionId: 2, pending: [], recent: [{ id: 2, verdict: 'OK', xp: 100 }] } };
+  const route = router.stack.find(layer => layer.route?.path === '/hunter/:handle/submissions/batch').route;
+  const res = { statusCode: 200, status(n) { this.statusCode = n; return this; }, json(body) { this.body = body; } };
+  const before = add.mock.calls.length;
+  await route.stack[0].handle({ params: { handle: 'hunter' }, body: { ids: [2, 3, 4, 4] } }, res, error => { throw error; });
+  expect(res.body).toEqual([{ id: 2, status: 'VERIFIED', verdict: 'OK', xp: 100 }, { id: 3, status: 'PROCESSING' }, { id: 4, status: 'PROCESSING' }]);
+  expect(add.mock.calls.length).toBe(before + 1);
 });

@@ -59,4 +59,8 @@ const hunterSchema = new mongoose.Schema({
 // But we'll keep handle indexed just in case we query by it case-insensitively, or we just rely on _id.
 hunterSchema.index({ handle: 1 }, { unique: true });
 
+// Sparse inverted index: one shared problem key points to all pending hunters.
+hunterSchema.index({ 'progression.pendingDifficulties.key': 1 }, { sparse: true });
+hunterSchema.index({ 'progression.pendingDifficulties.expiresAt': 1 }, { sparse: true });
+
 export const Hunter = mongoose.model('Hunter', hunterSchema);
