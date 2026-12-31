@@ -1,6 +1,6 @@
 # Hunter Engine API Documentation
 
-This directory contains the OpenAPI 3.0 specification for the Hunter Engine backend and the [current technical design](design.md), including the storage schema, incremental history merge, reward verification, migration and development test plan.
+This directory contains the OpenAPI 3.0 specification for the Hunter Engine backend and the [current technical design](design.md), including the 512 MB storage budget, checkpoint schema, incremental history merge, reward verification, delayed difficulty reconciliation, shared daily quest catalogue, migration and isolated testing.
 
 ## Viewing the Docs
 
@@ -24,3 +24,19 @@ The `/hunter/{handle}/events` endpoint is a Server-Sent Events (SSE) stream. Swa
 ```bash
 curl -N http://localhost:3000/hunter/tourist/events
 ```
+
+
+## Current API groups
+
+- Hunter profile, registration/status, manual refresh/rebuild and comparison.
+- Read-only prior-solve preview, single and batched submission verification
+  (up to 64 distinct positive IDs), supplemental delayed-difficulty rewards.
+- Read-only daily quest generation for a valid device-local date near the
+  current UTC day; no quest progress, registration or XP creation.
+- SSE progress/profile/difficulty events and basic health response.
+
+The 30-day delayed-rating policy and 800–2500 quest range are engine policies,
+not external service guarantees. A 503 quest response includes Retry-After;
+429 indicates the general API rate limiter. A 404 absent hunter and 409 absent
+checkpoint do not implicitly initiate registration from the quest route.
+Use an isolated engine with separate Atlas/Redis configuration for testing.

@@ -1,7 +1,8 @@
 # Hunter Engine — Technical Design
 
-Implementation reference for the Hunter Progression development branch. Engine model
-version **1.2.2**; persisted progression schema **1**. Updated 31 December 2026.
+Implementation reference for `dev/daily-quests`. Engine model
+version **1.2.2**; persisted progression schema **1**. Updated 1 January 2027.
+This describes branch implementations, not production deployment.
 The OpenAPI contract lives in [swagger.json](swagger.json).
 
 ## 1. Purpose and ownership
@@ -25,16 +26,26 @@ Express REST → BullMQ / Redis → worker → pure progression + profile engine
 ```
 
 - `src/api/routes/hunter.routes.js`: registration, refresh, reward preview,
-  submission signal, profile/status/comparison and SSE.
+  single/batched submission signals, delayed-reward receipts, read-only quest
+  generation, profile/status/comparison and SSE.
 - `src/jobs/processHunter.job.js`: load checkpoint, collect, compute and persist.
 - `src/collector/`: public Codeforces requests. Requests within a process are
   paced at a minimum two-second interval.
 - `src/engine/`: deterministic metrics and checkpoint advancement, independent
   of database/network access; profile timestamps are generated at computation.
 - `src/db/repositories/hunter.repository.js`: MongoDB reads and atomic writes.
+- `src/jobs/reconcileDifficulty.job.js`: shared delayed-rating lookup/cache and
+  bounded per-sweep checkpoint reconciliation.
+- `src/quests/handler.js`, `generate.js`, `catalog.js`, `policy.js`:
+  read-only generation, rating/tag policy, shared snapshot and API backpressure.
+  `src/collector/fetchACDLadders.js` fetches the curated upstream ladders.
 - `src/jobs/queue.js` and `scheduler.js`: REGISTER, REFRESH, SUBMISSION jobs;
   concurrency 2 and three attempts with exponential backoff, a lower-priority DIFFICULTY_RECONCILE job every 30 minutes, plus an hourly
-  sweep of up to five profiles not refreshed for 24 hours.
+  sweep of up to five profiles not refreshed for 24 hours. BullMQ removes
+  completed/failed jobs and uses five-minute stalledInterval/drainDelay settings
+  to limit idle command traffic. The quest path does not enqueue a job or issue
+  Redis commands. Real Redis consumption depends on workload and must be measured
+  against the deployed plan.
 
 ## 2. Incremental history merge
 
@@ -107,6 +118,8 @@ checkpoint looks conceptually like:
 | `totalXP` | Hidden cumulative first-solve reward; no public XP balance. |
 | `recent` | Most recent 64 verified verdict receipts, sorted by submission ID. |
 | `levelTarget` | Previous whole-level target before the decay hold, so replay does not decay levels again. |
+| `pendingDifficulties` | Sparse unresolved recent unrated first ACs: shared key, original ID, rating at submission, original tags and expiry. |
+| `difficultyReceipts` | Positive supplemental XP receipts from the past 30 days, pruned during sync/reconciliation and filtered on read. |
 | `revision` (document field) | Compare-and-set counter incremented when the whole checkpoint/profile is committed. |
 
 This is compact, not constant space: storage grows with distinct contest keys,
@@ -115,6 +128,29 @@ submissions. Recent receipts are bounded at 64. A long history is not stored as
 one object per submission. Work per incremental fetch is proportional to the
 new/revisited pages; reconstructing streaks scans active-day masks and the
 engine still computes aggregates from the merged maps.
+
+### Storage budget and retention
+
+The system is designed for the **512 MB MongoDB Atlas M0 budget** across
+profiles, checkpoint state, indexes and operational metadata. No raw
+submission history, per-user quest catalogue, or quest completion record
+is permanently stored. The indexed pending-difficulty key avoids a duplicate
+problem metadata document for each hunter.
+
+| Collection/model | State and retention |
+| --- | --- |
+| Hunter | Public derived profile plus private checkpoint; one record per lowercase handle, no full submission archive. |
+| HunterJob | Registration/refresh job metadata; 48-hour TTL on updatedAt and handle/status index. |
+| PendingProblem | Shared temporary problem metadata by key, four-hour negative cache; resolved entries deleted when unreferenced, seven-day orphan TTL. |
+| QuestCatalog | One shared bounded snapshot (rated-problems-v1), independent of SystemConfig, no per-user assignments. |
+| SystemConfig | Shared progression parameters, not quest state. |
+
+This is a designed constraint, not a hard cap enforced by the code. Long-lived
+hunter state grows with users, contests, exceptional solves and activity;
+MongoDB indexes and storage overhead matter. Monitor actual Atlas metrics
+and Redis commands before claiming any supported user count. The synthetic
+selector benchmark measures only CPU/BSON sizing; it does not prove live
+server or free-tier capacity.
 
 ## 3. Verified progression and XP
 
@@ -193,9 +229,12 @@ A calibrated test case is not a universal numeric guarantee for all configuratio
 | `POST /hunter/:handle/refresh` | Enqueue incremental refresh, coalesce active tracked job; ten-minute manual refresh cooldown. |
 | `GET /hunter/:handle/reward-preview/:contestId/:index` | Read-only `{currentRating, alreadySolved}` from a selective checkpoint projection; `alreadySolved` is null when checkpoint absent, false when not recorded, true when found. No queue, award or Codeforces call. |
 | `POST /hunter/:handle/submissions/:id` | Accept a registered handle and positive ID; ignore client XP/verdict. Return 202 and coalesce the per-hunter submission sync, or 200 with `{status:"VERIFIED", id, verdict, xp}` or `{status:"OUTSIDE_RECENT_HISTORY"}`. |
+| `POST /hunter/:handle/submissions/batch` | JSON body with up to 64 distinct positive integer IDs; one checkpoint lookup, at most one deduplicated submission job, HTTP 200 per-ID status array. |
+| `GET /hunter/:handle/difficulty-rewards` | Positive supplemental receipts from the last 30 days, filtered on read. |
+| `GET /hunter/:handle/daily-quest?date=YYYY-MM-DD` | Read-only assignment for an initialized checkpoint; up to three 800–2500 targets, no extra XP or state persistence. |
 | `GET /hunter/:handle/events` | Handle-scoped SSE stages, readiness and profile updates. |
 | `GET /hunter/:handleA/compare/:handleB` | Read the two public profiles. |
-| `GET /healthz` | Service readiness indicator. |
+| `GET /healthz` | Basic HTTP liveness response (not a full Mongo/Redis dependency health probe). |
 
 A reward preview is a **hint**, not an authoritative first-solve reservation:
 another submission or queued job may change the state before the next AC.
@@ -214,13 +253,15 @@ and Codeforces availability remain limitations of instant verification.
 
 ## 5. Environments and operations
 
-- Development branch: `dev/hunter-progression`. Isolated Render development
-  service: `https://cf-hunter-progression-dev.onrender.com`.
+- Development branch: `dev/daily-quests`. Isolated Render development
+  service (when active): `https://cf-hunter-progression-dev.onrender.com`. If suspended,
+  test against localhost instead; do not change production.
 - Production: `https://cf-hunter-system.onrender.com`; do not deploy this branch
   to production or modify `main` during development review.
 - Local: `http://localhost:3000`. Install via `npm ci`; copy `.env.example` to
   `.env`, configure `MONGO_URI` for a separate development database and
-  `REDIS_URL` for the dev queue. Never commit credentials. Use `npm run dev`.
+  `REDIS_URL` for a separate dev queue/Redis endpoint. Never commit credentials.
+  Use a compatible Node LTS (22.19+ for installed dependencies) and `npm run dev`.
 - API reference: `/docs`; environment variables documented in `.env.example`.
   Engine behavior is versioned in `src/engine/engineVersion.js`.
 - The API handles public Codeforces identities, not authenticated account
@@ -231,7 +272,7 @@ and Codeforces availability remain limitations of instant verification.
 ## 6. Validation and handoff
 
 ```bash
-npm test -- --runInBand tests/engine tests/jobs/submission.test.js
+npm test -- --runInBand tests/engine tests/jobs/submission.test.js tests/quests
 npm test -- --runInBand
 ```
 
@@ -249,7 +290,16 @@ branch untouched until the owner has reviewed and authorized promotion.
 
 ### Delayed metadata finality
 
-See the README's engine 1.2.2 lifecycle. The pending metadata record and
+A recent eligible unrated first solve is marked solved immediately, earning
+10 XP and recording a sparse pending row with expiry equal to submission
+time + 30 days. A deduplicated sweep at minutes 15 and 45 collects distinct
+keys from the pending index, checks shared metadata in chunks of 500, and
+queries the public problemset at most once for due keys. Unrated misses are
+cached for four hours; at most 50 hunters are selected per sweep for atomic
+reconciliation. A cached published rating observed before expiry is used;
+otherwise the expiry policy finalizes 25 XP total. No per-user history rebuild
+or rating-history fetch is needed. Publication time is not guaranteed by
+Codeforces; if the worker/backlog is delayed, cleanup is eventual. The pending metadata record and
 aggregate reward transition share the existing checkpoint revision CAS; the
 separate shared metadata collection is best-effort cache, not the reward
 authority. The sparse problem-key index implements inverted lookup without
@@ -258,7 +308,14 @@ duplicating a full problem record for every user. A rating discovered within
 the remaining XP using the first-AC hunter rating. At expiry, unresolved
 records finalize at 25 total XP and are removed. Supplementary notification
 receipts are retained for 30 days for offline recovery and filtered on read;
-normal profile refreshes prune old receipts.
+normal profile refreshes prune old receipts. The original recent receipt
+keeps its original 10 XP; if retained, its finalXP field indicates the final
+total. A positive supplemental receipt is shaped as id, key, xp (difference),
+totalXP (final award for that solve, not the hunter's lifetime total), rating
+(nullable at expiry) and at (Unix seconds). Zero-delta resolutions still
+remove pending state but are not sent as positive supplemental awards.
+Historical unrated imports older than the policy window receive 25 directly;
+previously finalized historical solves need a rebuild to reflect later metadata.
 
 ## Daily quests (optional, lazy read path)
 
@@ -297,7 +354,13 @@ normal profile refreshes prune old receipts.
 - Only eight quest HTTP requests may be in flight per engine process.
   Overload or unavailable catalogue returns 503 with Retry-After. Missing
   hunter returns 404; uninitialized checkpoint returns 409. Individual
-  quests and progress are not stored server-side.
+  quests and progress are not stored server-side. The response includes date,
+  hunter rating, catalogue update timestamp (Unix milliseconds) and at most
+  three {contestId, index, name, rating} targets; no focus tags are returned.
+  The client saves a device-local date/mode/handle record, reuses it across
+  tabs, and clears matching targets using ordinary verified AC receipts.
+  Browser locks, retry markers and jitter limit duplicate requests. No quest
+  extra XP, streak or currency is computed by the engine.
 - Deployment order: engine first, then extension. Offline tests simulate
   both sources and do not contact either API. Run `npm test -- --runInBand`
   against isolated MongoMemoryServer. To measure the selector and synthetic

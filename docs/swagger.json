@@ -2,8 +2,8 @@
   "openapi": "3.0.0",
   "info": {
     "title": "Hunter Engine API",
-    "version": "1.0.0",
-    "description": "The backend-only Hunter Engine API. Handles fetching from Codeforces and computing gamified RPG metrics. No UI/Extension included."
+    "version": "1.2.2",
+    "description": "Hunter Engine REST/SSE API (dev/daily-quests). Public Codeforces identities; authoritative checkpointed progression, delayed rewards and read-only daily quest generation. The API does not authenticate account ownership."
   },
   "servers": [
     {
@@ -12,15 +12,29 @@
     }
   ],
   "tags": [
-    { "name": "Hunter", "description": "Hunter profile operations" },
-    { "name": "Jobs", "description": "Job queue and realtime event operations" },
-    { "name": "Comparison", "description": "Hunter comparison operations" },
-    { "name": "Health", "description": "System health operations" }
+    {
+      "name": "Hunter",
+      "description": "Hunter profile operations"
+    },
+    {
+      "name": "Jobs",
+      "description": "Job queue and realtime event operations"
+    },
+    {
+      "name": "Comparison",
+      "description": "Hunter comparison operations"
+    },
+    {
+      "name": "Health",
+      "description": "System health operations"
+    }
   ],
   "paths": {
     "/healthz": {
       "get": {
-        "tags": ["Health"],
+        "tags": [
+          "Health"
+        ],
         "summary": "Check API health",
         "responses": {
           "200": {
@@ -30,7 +44,10 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "status": { "type": "string", "example": "ok" }
+                    "status": {
+                      "type": "string",
+                      "example": "ok"
+                    }
                   }
                 }
               }
@@ -41,12 +58,30 @@
     },
     "/hunter/{handle}/daily-quest": {
       "get": {
-        "tags": ["Hunter"],
+        "tags": [
+          "Hunter"
+        ],
         "summary": "Generate a daily quest from curated ACD ladders with Codeforces fallback",
         "description": "Read-only. Uses the stored solved checkpoint and rating, a shared ACD-first catalogue and reasoning-tag preference. Assignments are clamped to 800–2500. Does not register a hunter, issue XP, or persist an individual quest. Eligibility is based on the last synchronized checkpoint.",
         "parameters": [
-          { "name": "handle", "in": "path", "required": true, "schema": { "type": "string" } },
-          { "name": "date", "in": "query", "required": true, "schema": { "type": "string", "format": "date" }, "description": "Device-local calendar date, within one calendar day of UTC." }
+          {
+            "name": "handle",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            },
+            "description": "Device-local calendar date, within one calendar day of UTC."
+          }
         ],
         "responses": {
           "200": {
@@ -55,20 +90,45 @@
               "application/json": {
                 "schema": {
                   "type": "object",
-                  "required": ["date", "rating", "problems", "catalogUpdatedAt"],
+                  "required": [
+                    "date",
+                    "rating",
+                    "problems",
+                    "catalogUpdatedAt"
+                  ],
                   "properties": {
-                    "date": { "type": "string", "format": "date" },
-                    "rating": { "type": "number" },
-                    "catalogUpdatedAt": { "type": "integer", "format": "int64", "description": "Unix milliseconds" },
+                    "date": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "rating": {
+                      "type": "number"
+                    },
+                    "catalogUpdatedAt": {
+                      "type": "integer",
+                      "format": "int64",
+                      "description": "Unix milliseconds"
+                    },
                     "problems": {
-                      "type": "array", "maxItems": 3,
+                      "type": "array",
+                      "maxItems": 3,
                       "items": {
                         "type": "object",
                         "properties": {
-                          "contestId": { "type": "integer" },
-                          "index": { "type": "string" },
-                          "name": { "type": "string" },
-                          "rating": { "type": "integer", "minimum": 800, "maximum": 2500 }
+                          "contestId": {
+                            "type": "integer"
+                          },
+                          "index": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "rating": {
+                            "type": "integer",
+                            "minimum": 800,
+                            "maximum": 2500
+                          }
                         }
                       }
                     }
@@ -77,22 +137,66 @@
               }
             }
           },
-          "400": { "description": "Invalid handle or date" },
-          "404": { "description": "Hunter not registered" },
-          "409": { "description": "Hunter checkpoint not initialized" },
-          "503": { "description": "Quest generator busy or catalogue unavailable; retry later" }
+          "400": {
+            "description": "Invalid handle or date"
+          },
+          "404": {
+            "description": "Hunter not registered"
+          },
+          "409": {
+            "description": "Hunter checkpoint not initialized"
+          },
+          "503": {
+            "description": "Quest generator busy or catalogue unavailable; retry later",
+            "headers": {
+              "Retry-After": {
+                "description": "Suggested delay before retrying, in seconds.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "General API rate limit reached"
+          }
         }
       }
     },
     "/hunter/{handle}/reward-preview/{contestId}/{index}": {
       "get": {
-        "tags": ["Hunter"],
+        "tags": [
+          "Hunter"
+        ],
         "summary": "Read a rating and prior-solve hint from the stored checkpoint",
         "description": "Read-only preflight while attempting a problem. Does not fetch Codeforces or award XP. A false membership hint may be stale; only submission verification grants XP.",
         "parameters": [
-          { "name": "handle", "in": "path", "required": true, "schema": { "type": "string" } },
-          { "name": "contestId", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } },
-          { "name": "index", "in": "path", "required": true, "schema": { "type": "string" } }
+          {
+            "name": "handle",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "contestId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "index",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -102,39 +206,80 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "currentRating": { "type": "integer", "nullable": true },
-                    "alreadySolved": { "type": "boolean", "nullable": true }
+                    "currentRating": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "alreadySolved": {
+                      "type": "boolean",
+                      "nullable": true
+                    }
                   }
                 }
               }
             }
           },
-          "400": { "description": "Invalid handle or problem identifier" },
-          "404": { "description": "Hunter has not registered" },
-          "429": { "description": "Rate limit reached" }
+          "400": {
+            "description": "Invalid handle or problem identifier"
+          },
+          "404": {
+            "description": "Hunter has not registered"
+          },
+          "429": {
+            "description": "Rate limit reached"
+          }
         }
       }
     },
     "/hunter/{handle}/submissions/{id}": {
       "post": {
-        "tags": ["Hunter"],
+        "tags": [
+          "Hunter"
+        ],
         "summary": "Verify a recent submission and queue incremental progression if needed",
         "parameters": [
-          { "name": "handle", "in": "path", "required": true, "schema": { "type": "string" } },
-          { "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "minimum": 1 } }
+          {
+            "name": "handle",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
         ],
         "responses": {
-          "200": { "description": "VERIFIED with id, verdict and xp, or OUTSIDE_RECENT_HISTORY when no receipt is retained" },
-          "202": { "description": "Processing. Retry with the same submission ID." },
-          "400": { "description": "Invalid handle or submission ID" },
-          "404": { "description": "Hunter has not registered" },
-          "429": { "description": "Rate limit reached" }
+          "200": {
+            "description": "VERIFIED with id, verdict and xp, or OUTSIDE_RECENT_HISTORY when no receipt is retained"
+          },
+          "202": {
+            "description": "Processing. Retry with the same submission ID."
+          },
+          "400": {
+            "description": "Invalid handle or submission ID"
+          },
+          "404": {
+            "description": "Hunter has not registered"
+          },
+          "429": {
+            "description": "Rate limit reached"
+          }
         }
       }
     },
     "/hunter/{handle}": {
       "get": {
-        "tags": ["Hunter"],
+        "tags": [
+          "Hunter"
+        ],
         "summary": "Get Hunter Profile",
         "description": "Returns the completed Hunter Profile if it exists and is ready. If not found, enqueues a background job to sync the profile from Codeforces and returns 202 Accepted. If a job is already processing, returns 202 Accepted.",
         "parameters": [
@@ -142,7 +287,9 @@
             "name": "handle",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" },
+            "schema": {
+              "type": "string"
+            },
             "description": "Codeforces handle (case-insensitive)"
           }
         ],
@@ -151,7 +298,9 @@
             "description": "Hunter Profile retrieved successfully",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/HunterProfile" }
+                "schema": {
+                  "$ref": "#/components/schemas/HunterProfile"
+                }
               }
             }
           },
@@ -162,10 +311,22 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "status": { "type": "string", "example": "PROCESSING" },
-                    "jobId": { "type": "string", "format": "uuid" },
-                    "stage": { "type": "string", "example": "COLLECTING_BATTLE_RECORDS" },
-                    "estimatedTime": { "type": "integer", "example": 30 }
+                    "status": {
+                      "type": "string",
+                      "example": "PROCESSING"
+                    },
+                    "jobId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "stage": {
+                      "type": "string",
+                      "example": "COLLECTING_BATTLE_RECORDS"
+                    },
+                    "estimatedTime": {
+                      "type": "integer",
+                      "example": 30
+                    }
                   }
                 }
               }
@@ -175,7 +336,9 @@
             "description": "Too Many Requests",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
@@ -183,7 +346,9 @@
             "description": "Internal Server Error",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           }
@@ -192,7 +357,9 @@
     },
     "/hunter/{handle}/status": {
       "get": {
-        "tags": ["Jobs"],
+        "tags": [
+          "Jobs"
+        ],
         "summary": "Get Job/Profile Status",
         "description": "Returns the status of the sync job (PROCESSING) or the profile (READY).",
         "parameters": [
@@ -200,7 +367,9 @@
             "name": "handle",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -211,9 +380,21 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "status": { "type": "string", "enum": ["PROCESSING", "READY"] },
-                    "jobId": { "type": "string", "format": "uuid" },
-                    "stage": { "type": "string", "example": "SYNCHRONIZING" }
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "PROCESSING",
+                        "READY"
+                      ]
+                    },
+                    "jobId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "stage": {
+                      "type": "string",
+                      "example": "SYNCHRONIZING"
+                    }
                   }
                 }
               }
@@ -223,7 +404,9 @@
             "description": "Hunter not found",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           }
@@ -232,16 +415,30 @@
     },
     "/hunter/{handle}/refresh": {
       "post": {
-        "tags": ["Hunter"],
+        "tags": [
+          "Hunter"
+        ],
         "summary": "Refresh Hunter Profile",
         "description": "Enqueues a background job to incrementally refresh the profile from Codeforces.",
         "parameters": [
-          { "name": "rebuild", "in": "query", "schema": { "type": "string", "enum": ["1"] }, "description": "Re-read full history to reconcile historical rejudges or difficulty changes" },
+          {
+            "name": "rebuild",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Re-read full history to reconcile historical rejudges or difficulty changes"
+          },
           {
             "name": "handle",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -252,10 +449,21 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "status": { "type": "string", "example": "PROCESSING" },
-                    "jobId": { "type": "string", "format": "uuid" },
-                    "stage": { "type": "string" },
-                    "estimatedTime": { "type": "integer", "example": 15 }
+                    "status": {
+                      "type": "string",
+                      "example": "PROCESSING"
+                    },
+                    "jobId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "stage": {
+                      "type": "string"
+                    },
+                    "estimatedTime": {
+                      "type": "integer",
+                      "example": 15
+                    }
                   }
                 }
               }
@@ -265,16 +473,23 @@
             "description": "Hunter not registered",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
+          },
+          "429": {
+            "description": "Manual refresh cooldown or API rate limit"
           }
         }
       }
     },
     "/hunter/{handle}/events": {
       "get": {
-        "tags": ["Jobs"],
+        "tags": [
+          "Jobs"
+        ],
         "summary": "Stream Job Events (SSE)",
         "description": "Server-Sent Events (SSE) endpoint to stream real-time updates for a hunter's processing job. Returns a `text/event-stream` response, NOT standard JSON. Note: Since OpenAPI UI doesn't natively support rendering SSE streams, this endpoint is documented for reference but must be tested via an EventSource client or CLI.",
         "parameters": [
@@ -282,7 +497,9 @@
             "name": "handle",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -323,7 +540,9 @@
     },
     "/hunter/{handleA}/compare/{handleB}": {
       "get": {
-        "tags": ["Comparison"],
+        "tags": [
+          "Comparison"
+        ],
         "summary": "Compare two hunters",
         "description": "Returns the stored profiles of two hunters for comparison.",
         "parameters": [
@@ -331,13 +550,17 @@
             "name": "handleA",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           },
           {
             "name": "handleB",
             "in": "path",
             "required": true,
-            "schema": { "type": "string" }
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -358,9 +581,231 @@
             "description": "One or both hunters not found",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/ErrorResponse" }
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
+          }
+        }
+      }
+    },
+    "/hunter/{handle}/submissions/batch": {
+      "post": {
+        "tags": [
+          "Hunter"
+        ],
+        "summary": "Verify a batch of tracked submissions",
+        "description": "Deduplicates IDs, reads the hunter checkpoint once, and enqueues at most one per-hunter submission job if needed. Rewards/verdicts come from Codeforces, not client claims. Outside-history results are returned by position in the deduplicated ID order and may omit id.",
+        "parameters": [
+          {
+            "name": "handle",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_.-]{1,24}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    },
+                    "description": "Up to 64 distinct IDs after deduplication."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Per-ID results in deduplicated request order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "maxItems": 64,
+                  "items": {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "required": [
+                          "status",
+                          "id",
+                          "verdict",
+                          "xp"
+                        ],
+                        "properties": {
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "VERIFIED"
+                            ]
+                          },
+                          "id": {
+                            "type": "integer",
+                            "format": "int64",
+                            "minimum": 1
+                          },
+                          "verdict": {
+                            "type": "string"
+                          },
+                          "xp": {
+                            "type": "integer",
+                            "minimum": 0
+                          },
+                          "difficultyPending": {
+                            "type": "boolean"
+                          },
+                          "finalXP": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "status"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "integer",
+                            "format": "int64",
+                            "minimum": 1
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "PROCESSING"
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "type": "object",
+                        "required": [
+                          "status"
+                        ],
+                        "properties": {
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "OUTSIDE_RECENT_HISTORY"
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid handle or IDs"
+          },
+          "404": {
+            "description": "Hunter not registered"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
+    "/hunter/{handle}/difficulty-rewards": {
+      "get": {
+        "tags": [
+          "Hunter"
+        ],
+        "summary": "Read positive delayed-difficulty reward receipts",
+        "description": "Returns supplemental XP awards retained during the previous 30 days. xp is the delta, totalXP is the final reward for this solve (not lifetime XP), and rating may be null when finalized by expiry.",
+        "parameters": [
+          {
+            "name": "handle",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-zA-Z0-9_.-]{1,24}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Supplemental receipts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "id",
+                      "key",
+                      "xp",
+                      "totalXP",
+                      "rating",
+                      "at"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "integer",
+                        "format": "int64",
+                        "minimum": 1
+                      },
+                      "key": {
+                        "type": "string"
+                      },
+                      "xp": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "totalXP": {
+                        "type": "integer",
+                        "minimum": 10
+                      },
+                      "rating": {
+                        "type": "integer",
+                        "nullable": true
+                      },
+                      "at": {
+                        "type": "integer",
+                        "format": "int64",
+                        "description": "Unix seconds"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid handle"
+          },
+          "404": {
+            "description": "Hunter not registered"
+          },
+          "429": {
+            "description": "Rate limited"
           }
         }
       }
@@ -374,8 +819,14 @@
           "error": {
             "type": "object",
             "properties": {
-              "code": { "type": "string", "example": "NOT_FOUND" },
-              "message": { "type": "string", "example": "Hunter not found" }
+              "code": {
+                "type": "string",
+                "example": "NOT_FOUND"
+              },
+              "message": {
+                "type": "string",
+                "example": "Hunter not found"
+              }
             }
           }
         }
@@ -383,86 +834,215 @@
       "HunterJob": {
         "type": "object",
         "properties": {
-          "_id": { "type": "string", "format": "uuid" },
-          "handle": { "type": "string" },
-          "type": { "type": "string", "enum": ["REGISTER", "REFRESH"] },
-          "status": { "type": "string", "enum": ["PROCESSING", "READY", "FAILED", "NOT_FOUND"] },
-          "stage": { "type": "string" },
-          "error": { "type": "string" },
-          "createdAt": { "type": "string", "format": "date-time" },
-          "updatedAt": { "type": "string", "format": "date-time" }
+          "_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "handle": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "REGISTER",
+              "REFRESH"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PROCESSING",
+              "READY",
+              "FAILED",
+              "NOT_FOUND"
+            ]
+          },
+          "stage": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       },
       "HunterProfile": {
         "type": "object",
         "properties": {
-          "_id": { "type": "string", "description": "Lowercase codeforces handle" },
-          "handle": { "type": "string", "example": "tourist" },
+          "_id": {
+            "type": "string",
+            "description": "Lowercase codeforces handle"
+          },
+          "handle": {
+            "type": "string",
+            "example": "tourist"
+          },
           "hunterRank": {
             "type": "object",
             "properties": {
-              "rating": { "type": "integer", "example": 3800 },
-              "rank": { "type": "string", "example": "legendary grandmaster" }
+              "rating": {
+                "type": "integer",
+                "example": 3800
+              },
+              "rank": {
+                "type": "string",
+                "example": "legendary grandmaster"
+              }
             }
           },
-          "hunterLevel": { "type": "number", "example": 98 },
-          "manaPower": { "type": "number", "example": 45000 },
-          "peakManaPower": { "type": "number", "example": 46000 },
-          "combatProficiency": { "type": "number", "example": 15200 },
-          "problemsDefeated": { "type": "integer", "example": 4050 },
-          "highestMonsterDefeated": { "type": "integer", "example": 3500 },
-          "highestConsistentDifficulty": { "type": "integer", "example": 2800 },
-          "problemDiversityScore": { "type": "number", "example": 85.5 },
-          "contestExperienceScore": { "type": "number", "example": 99.9 },
-          "activeDays": { "type": "integer", "example": 1200 },
-          "currentStreak": { "type": "integer", "example": 45 },
-          "longestStreak": { "type": "integer", "example": 102 },
+          "hunterLevel": {
+            "type": "number",
+            "example": 98
+          },
+          "manaPower": {
+            "type": "number",
+            "example": 2350,
+            "description": "Weighted composite; default 0–5000 scale"
+          },
+          "peakManaPower": {
+            "type": "number",
+            "example": 2500,
+            "description": "Mana recalculated using maximum Codeforces rating rather than a separately stored lifetime peak"
+          },
+          "combatProficiency": {
+            "type": "number",
+            "example": 15200
+          },
+          "problemsDefeated": {
+            "type": "integer",
+            "example": 4050
+          },
+          "highestMonsterDefeated": {
+            "type": "integer",
+            "example": 3500
+          },
+          "highestConsistentDifficulty": {
+            "type": "integer",
+            "example": 2800
+          },
+          "problemDiversityScore": {
+            "type": "number",
+            "example": 85.5
+          },
+          "contestExperienceScore": {
+            "type": "number",
+            "example": 99.9
+          },
+          "activeDays": {
+            "type": "integer",
+            "example": 1200
+          },
+          "currentStreak": {
+            "type": "integer",
+            "example": 45
+          },
+          "longestStreak": {
+            "type": "integer",
+            "example": 102
+          },
           "monsterDistribution": {
             "type": "object",
-            "additionalProperties": { "type": "integer" },
+            "additionalProperties": {
+              "type": "integer"
+            },
             "description": "Map of rating bucket -> count"
           },
           "skillAffinities": {
             "type": "object",
             "properties": {
-              "Strength": { "type": "number" },
-              "Intelligence": { "type": "number" },
-              "Perception": { "type": "number" },
-              "Magic": { "type": "number" },
-              "Agility": { "type": "number" },
-              "Strategy": { "type": "number" }
+              "Strength": {
+                "type": "number"
+              },
+              "Intelligence": {
+                "type": "number"
+              },
+              "Perception": {
+                "type": "number"
+              },
+              "Magic": {
+                "type": "number"
+              },
+              "Agility": {
+                "type": "number"
+              },
+              "Strategy": {
+                "type": "number"
+              }
             }
           },
           "rawTagCounts": {
             "type": "object",
-            "additionalProperties": { "type": "integer" }
+            "additionalProperties": {
+              "type": "integer"
+            }
           },
           "combatRecord": {
             "type": "object",
             "properties": {
               "monsterDistribution": {
                 "type": "object",
-                "additionalProperties": { "type": "integer" }
+                "additionalProperties": {
+                  "type": "integer"
+                }
               },
               "tagDistribution": {
                 "type": "object",
-                "additionalProperties": { "type": "integer" }
+                "additionalProperties": {
+                  "type": "integer"
+                }
               }
             }
           },
           "achievements": {
             "type": "array",
-            "items": { "type": "string" }
+            "items": {
+              "type": "string"
+            }
           },
           "metadata": {
             "type": "object",
             "properties": {
-              "lastSubmissionId": { "type": "integer" },
-              "lastContestId": { "type": "integer" },
-              "lastUpdated": { "type": "string", "format": "date-time" },
-              "engineVersion": { "type": "string", "example": "1.0.0" },
-              "registeredAt": { "type": "string", "format": "date-time" }
+              "lastSubmissionId": {
+                "type": "integer"
+              },
+              "lastContestId": {
+                "type": "integer"
+              },
+              "lastUpdated": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "engineVersion": {
+                "type": "string",
+                "example": "1.2.2"
+              },
+              "registeredAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "lastManualRefreshAt": {
+                "type": "string",
+                "format": "date-time"
+              }
             }
+          },
+          "currentRating": {
+            "type": "integer",
+            "description": "Current Codeforces rating, 0 if unrated",
+            "example": 1600
+          },
+          "contestsParticipated": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of rated contests from Codeforces rating history",
+            "example": 42
           }
         }
       }
